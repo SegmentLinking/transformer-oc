@@ -6,6 +6,16 @@ decisions in `README.md`.
 ## Network inputs
 
 - [ ] Add one-hot encoded inputs for the MD's inner and outer isMacroPixel flags to `MD_FEATURES` (`data.py`).
+- [ ] Consider storing the MD's phi in the `.pt` files (`transformer-datasets` `md_processing.py`) instead of, or
+  besides, cos phi and sin phi (2026-12-03). MDTransformer never uses cos phi and sin phi as inputs: `MDInputs`
+  only turns them back into `md_phi` with `atan2`. SimpleMDNet does use them as inputs (no jump at ±π). Needs
+  regenerating the datasets.
+- [ ] Consider treating eta and phi the same way, absolute or relative to the patch centre (2026-12-03). Now eta
+  is absolute in the inputs (also relative, as deta to the centre) and in the targets, while phi is only relative
+  in both (`absolute_phi: false`). The reason is phi symmetry of the detector, but no study has compared the two:
+  train with `absolute_phi: true` (and absolute phi targets) at fixed settings and compare `[md_quality]` and the
+  harness. The README's open note already plans testing `absolute_phi: true` once performance approaches T5. Note
+  that absolute eta is also implied by the inputs z and rt.
 - [ ] Add additional datasets to the training
   - [ ] ZpToMM_m6000
   - [ ] QCD
@@ -31,6 +41,9 @@ decisions in `README.md`.
   (run_2026_11_19_224953, first validation file). About 1.3 s of it is building the 84 grid patches on the CPU,
   each scanning all ~50k MDs of the event; the forward pass is 0.45–0.8 s. Ideas: sort MDs into grid cells once,
   build patches on the GPU, a larger `patches_per_batch`.
+- [ ] Add `MD_PHI_MAX = np.pi` next to `MD_ETA_MAX` in `md_transformer.py`, and use it where `np.pi` sits next to
+  `MD_ETA_MAX`: `patch_grid` (`n_phi`) and `predict` (`phi_width`, `md_gridCol`, `phi_centres`). Easier to read
+  (2026-12-03). `wrap_phi` keeps `np.pi`.
 - [ ] Rename SimpleMDNet to MDMLP (2026-11-20, once the harness and the first-pass MDTransformer are stable). This
   covers the class, `simple_mdnet.py`, `--trackcands simple_mdnet` and the saved `simple_mdnet.pt`.
 
