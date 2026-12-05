@@ -1,4 +1,4 @@
-# harness/CLAUDE.md
+# mdml/harness/CLAUDE.md
 
 Working rules for the evaluation harness. The design note, with what goes in and out, the pieces and the dated decisions, is `README.md`. Update its Decisions table whenever a decision is made or changed.
 
@@ -45,8 +45,8 @@ remove it here.
 From the repo root, inside the Apptainer image:
 
 ```bash
-apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m pytest harness/test_<module>.py
+apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m pytest mdml/harness/test_<module>.py
 ```
 
-Scripts that import `harness` from outside the repo (e.g. scratch checks) need
+Scripts that import `mdml.harness` from outside the repo (e.g. scratch checks) need
 `apptainer exec --env PYTHONPATH=$PWD ...`.

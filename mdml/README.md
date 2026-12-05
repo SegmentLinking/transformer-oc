@@ -1,8 +1,6 @@
 # MDML: a directory for MD-level models
 
-MDTransformer is a more robust network that groups outer-tracker mini-doublets (MDs) into track candidates, and we will target performance to be better than T5 track reconstruction.
-
-SimpleMDNet is a barebones network that groups outer-tracker mini-doublets (MDs) into track candidates. Its purpose is to be a real model, in the ballpark of competent, to build infrastructure around (training, inference, evaluation with `harness/`). Physics performance is not the goal yet: it will fail in dense regions and has known limits.
+MDTransformer is a network that groups outer-tracker mini-doublets (MDs) into track candidates, and we will target performance to be better than T5 track reconstruction. Its performance is measured with the harness in `harness/`.
 
 This file is the living design note: update it whenever a decision is made or changed.
 
@@ -35,43 +33,37 @@ MSE weighted by `sim_vz_weight` and `sim_vtxperp_weight` (default 0.0), `[md_qua
 
 Todo items live in `TODO.md`.
 
-## How it works: SimpleMDNet
-
-1. Each MD goes through a feed-forward MLP on its own features (no neighbours, no attention).
-2. The MLP predicts, per MD, whether it is fake and the kinematics of its sim: q/pT, η, cos φ, sin φ.
-3. MDs with a high predicted fake probability are dropped.
-4. DBSCAN clusters the remaining MDs in the predicted (q/pT, η, cos φ, sin φ) space; each cluster is a track candidate.
-
-Input: the per-event `.pt` files of `transformer-datasets` `md_processing.py`, with the `md_*` arrays.
-
 ## Pieces, bottom-up
 
 Each is one small module with its own test.
 
 1. **`data.py`:** a `MDsFromOneEvent` dataclass read from one `.pt` file, and the `.pt` paths of a dataset's
-   directory (`train/` holds only training events, and so on).
-2. **`simple_mdnet.py`:** The `SimpleMDNet` class owns the MDNet and the working point (`fake_cut`, `eps`); it trains the MDNet, chooses the working point, and turns `.pt` files into one harness `EventTrackCandidates` per event, with every field filled. Running the module is the end-to-end command: train, then choose the working point, into one run directory.
-3. **Harness:** `--trackcands simple_mdnet` or `md_transformer` in `harness/performance.py`, with `--model` the saved network; it calls the network's `trackcands`.
-4. **`clustering.py`:** `find_mdclusters` (DBSCAN with `min_samples=MIN_MDS`), shared by the MD networks.
-5. **`trackcands.py`:** `TrackCandidatesFromOneEvent` (a copy of the harness's `EventTrackCandidates`; how to de-duplicate them is open) and `trackcands_from_mdclusters`, shared by the MD networks.
-6. **`md_transformer.py`:** `MDTransformerNet` (the algorithm and working point), `MDTransformerLightningModule` (training) and `MDTransformerModule` (the network). Independent of `simple_mdnet.py`.
+   directory (`train/` holds only training events, and so on). Input: the per-event `.pt` files of
+   `transformer-datasets` `md_processing.py`, with the `md_*` arrays.
+2. **`clustering.py`:** `find_mdclusters` (DBSCAN with `min_samples=MIN_MDS`).
+3. **`trackcands.py`:** `trackcands_from_mdclusters`, which turns MD clusters into the harness's `EventTrackCandidates`.
+4. **`md_transformer.py`:** `MDTransformerNet` (the algorithm and working point), `MDTransformerLightningModule` (training) and `MDTransformerModule` (the network).
+5. **`harness/`:** the performance harness, with its own `README.md` and `CLAUDE.md`. `--trackcands md_transformer` in `harness/performance.py`, with `--model` the saved network, calls `MDTransformerNet.trackcands`.
 
 ## Decisions
 
 | Date | Decision |
 |---|---|
-| 2026-11-17 | The model sees one MD at a time: an MLP on the MD's own features, predicting a fake logit and the sim's (q/pT, η, cos φ, sin φ). cos φ and sin φ instead of φ, so the regression has no wrap-around at ±π. |
+| 2026-11-17 | Superseded 2026-12-05 (SimpleMDNet removed). The model sees one MD at a time: an MLP on the MD's own features, predicting a fake logit and the sim's (q/pT, η, cos φ, sin φ). cos φ and sin φ instead of φ, so the regression has no wrap-around at ±π. |
 | 2026-11-17 | Fake means `md_simIdx < 0` (not both hits from one sim) or a sim with pT < 0.8 GeV. Loss: BCE on fake over every MD, plus MSE on the sim kinematics of non-fake MDs only. |
 | 2026-11-17 | Track candidates: DBSCAN with `min_samples=3` (so at least 3 MDs) on the predicted kinematics of MDs passing the fake cut, with no scaling of the axes. Score: the mean of 1 − p(fake) over the track candidate's MDs. |
 | 2026-11-17 | Names say what an array is and where it comes from. `md_*` arrays have one entry per MD. Truth from the sim is `md_sim*` (`md_simIsFake`, `md_simKinematics`), network output is `md_pred*` (`md_predIsFakeLogit`, `md_predKinematics`), so a sim quantity never reads like a measurement (as LSTNtuple's `md_isFake` can). |
 | 2026-11-17 | The tracking algorithm is the whole chain, not the training alone: train, choose the working point (`--fake-cut`, `--eps`), infer, evaluate. Each step is its own script and is developed and checked on its own, but the goal is one command that relaunches every step into one run directory (`output/mdml/run_<date>/`: checkpoints, track candidates, performance). Lesson from the T3 model, where the steps after training (DBSCAN eps, β cut) were separate and easy to forget. |
-| 2026-11-17 | One class, `SimpleMDNet`, is the whole algorithm: it owns the MDNet and the working point, and returns track candidates in memory instead of writing them to disk. A saved `simple_mdnet.pt` holds the weights and the working point together. Track candidates get `trackcand_simIdx` from the `.pt` file's per-hit sims (`md_inner_simIdxs`, `md_outer_simIdxs`), which cover only hits in MDs and so are complete for these track candidates. Replaces the separate `model.py`, `train.py` and `infer.py`. |
+| 2026-11-17 | Superseded 2026-12-05 (SimpleMDNet removed). One class, `SimpleMDNet`, is the whole algorithm: it owns the MDNet and the working point, and returns track candidates in memory instead of writing them to disk. A saved `simple_mdnet.pt` holds the weights and the working point together. Track candidates get `trackcand_simIdx` from the `.pt` file's per-hit sims (`md_inner_simIdxs`, `md_outer_simIdxs`), which cover only hits in MDs and so are complete for these track candidates. Replaces the separate `model.py`, `train.py` and `infer.py`. |
 | 2026-11-17 | Training runs on the GPU by default (`--device`), and stays device-agnostic so it also runs on CPU. |
-| 2026-11-19 | The MD networks are independent: they never import from or mention each other. Code they share lives in `clustering.py` and `trackcands.py`. |
+| 2026-11-19 | Superseded 2026-12-05 (SimpleMDNet removed). The MD networks are independent: they never import from or mention each other. Code they share lives in `clustering.py` and `trackcands.py`. |
 | 2026-11-19 | MDTransformer vocabulary: a *patch* is any (η, φ) subset of an event; its *margin* is context around it. Inference uses a *patch grid*: patches with margin 0 that cover the event. |
 | 2026-11-19 | MDTransformer settings, including the run's paths, live in one config yaml (`--config` is the only argument); Lightning saves the hyperparameters as `hparams.yaml`. |
 | 2026-11-20 | MDTransformer runs the same way on phi3 and NRP: the yaml's paths are under `/data` (`/data/mdml/{train,val}`, `output_dir: /data/output/mdml/md_transformer`), which is the PVC on NRP and `transformer-oc/data` bound with `-B data:/data` on phi3. Each run makes its own directory `output_dir/<UTC start time, YYYY_MM_DD_hhmmss>` (also Lightning's logger version, and `run_dir` in the saved config), so the yaml needs no per-run edit; it fails if that directory exists. `PrintProgress` also appends its `[progress]` lines to `run_dir/train.log`, as `src/main.py` does; stdout is left alone. The two machines' output directories are not synchronized. |
 | 2026-11-20 | MDTransformer uses its own attention block (`MDTransformerBlock`, calling `scaled_dot_product_attention` with one boolean mask per patch shared by all heads), not `nn.TransformerEncoderLayer`. On the same weights and a batch of 8 patches × 2,890 MDs, `TransformerEncoderLayer` needed 5.98 GB peak GPU memory against 2.21 GB: `nn.MultiheadAttention` wants one mask per head and turns it into a float mask. Its eval-mode fast path is also a different fused kernel, so eval outputs differed from train (up to 0.02 in the fake logit). Revisit if PyTorch gains a broadcastable boolean mask there. |
+| 2026-12-05 | SimpleMDNet is removed: MDTransformer replaces it, and keeping both meant two of everything (training, working point, tests). |
+| 2026-12-05 | The harness moved from `transformer-oc/harness/` to `mdml/harness/` (imports `mdml.harness.*`): only MDML uses it, and the T3 ML work has its own harness. |
+| 2026-12-05 | One track-candidate container, `EventTrackCandidates` in `harness/trackcands.py`, replaces the copy `TrackCandidatesFromOneEvent` in `trackcands.py`. The harness owns it because it is the harness's input format. Harness output on the 100 validation events did not change, event by event. |
 
 ## Running
 
@@ -80,6 +72,7 @@ From the repo root, inside the Apptainer image (`--nv` for the GPU):
 ```bash
 apptainer exec --nv -B data:/data /ceph/users/atuna/ml-tracking.sif python3 -m mdml.<module>
 apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m pytest mdml/test_<module>.py
+apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m pytest mdml/harness/test_harness.py
 ```
 
 `-B data:/data` binds `transformer-oc/data` to `/data`, where `md_transformer.yaml` expects the `.pt` files and writes its runs, as on NRP.

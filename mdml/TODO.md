@@ -8,8 +8,7 @@ decisions in `README.md`.
 - [ ] Add one-hot encoded inputs for the MD's inner and outer isMacroPixel flags to `MD_FEATURES` (`data.py`).
 - [ ] Consider storing the MD's phi in the `.pt` files (`transformer-datasets` `md_processing.py`) instead of, or
   besides, cos phi and sin phi (2026-12-03). MDTransformer never uses cos phi and sin phi as inputs: `MDInputs`
-  only turns them back into `md_phi` with `atan2`. SimpleMDNet does use them as inputs (no jump at ±π). Needs
-  regenerating the datasets.
+  only turns them back into `md_phi` with `atan2`. Needs regenerating the datasets.
 - [ ] Consider treating eta and phi the same way, absolute or relative to the patch centre (2026-12-03). Now eta
   is absolute in the inputs (also relative, as deta to the centre) and in the targets, while phi is only relative
   in both (`absolute_phi: false`). The reason is phi symmetry of the detector, but no study has compared the two:
@@ -33,10 +32,6 @@ decisions in `README.md`.
   distribution in η (|η| ≤ 2.8) and φ. Random MDs put more patches in dense regions. The inference patch grid is
   not random (evenly spaced centres), but it gives every η/φ region one patch, so on average uniformly drawn
   centres would cover the detector the way inference does.
-- [ ] Vertex regression (2026-11-22): train with `sim_vz_weight` and `sim_vtxperp_weight` > 0 and measure how well
-  the network regresses each MD's sim track production vertex (`[md_quality]` keys `vz_res_iqr`,
-  `vtxperp_res_iqr`). One MD alone should resolve it poorly (the 2S strips have little z information), but
-  attention across the patch may do better. Decide from the resolution whether vertex outputs help the decoder.
 
 ## Code
 
@@ -47,18 +42,10 @@ decisions in `README.md`.
 - [ ] Add `MD_PHI_MAX = np.pi` next to `MD_ETA_MAX` in `md_transformer.py`, and use it where `np.pi` sits next to
   `MD_ETA_MAX`: `patch_grid` (`n_phi`) and `predict` (`phi_width`, `md_gridCol`, `phi_centres`). Easier to read
   (2026-12-03). `wrap_phi` keeps `np.pi`.
-- [ ] Rename SimpleMDNet to MDMLP (2026-11-20, once the harness and the first-pass MDTransformer are stable). This
-  covers the class, `simple_mdnet.py`, `--trackcands simple_mdnet` and the saved `simple_mdnet.pt`.
-
-## Decisions
-
-- [ ] Decide how to de-duplicate `harness/trackcands.py` `EventTrackCandidates` and `mdml/trackcands.py`
-  `TrackCandidatesFromOneEvent` (copied on 2026-11-19 to keep mdml free of harness types; two identical classes
-  will drift).
 
 ## Questions for colleagues
 
-Listed in `../harness/CLAUDE.md`, "Open questions for colleagues" (open since 2026-11-16):
+Listed in `harness/CLAUDE.md`, "Open questions for colleagues" (open since 2026-11-16):
 
 - [ ] `t5_pMatched` ignores T5 extension hits: is base-hit matching intended?
 - [ ] Are hits of unsaved secondaries (δ-rays, interaction products) attributed to the parent sim track?
@@ -74,3 +61,12 @@ Listed in `../harness/CLAUDE.md`, "Open questions for colleagues" (open since 20
   `studies/md_extrapolation_demo.py` (asked 2026-11-12). The hard part was φ_hit = φ0 − t/2.
 
 ## Completed
+
+- [x] Rename SimpleMDNet to MDMLP (2026-11-20). Dropped 2026-12-05: SimpleMDNet is removed.
+- [x] Decide how to de-duplicate `harness/trackcands.py` `EventTrackCandidates` and `mdml/trackcands.py`
+  `TrackCandidatesFromOneEvent` (copied on 2026-11-19). Decided 2026-12-05: keep only `EventTrackCandidates`
+  in `harness/trackcands.py` (see the README's Decisions).
+- [x] Vertex regression (2026-11-22): train with `sim_vz_weight` and `sim_vtxperp_weight` > 0 and measure how well
+  the network regresses each MD's sim track production vertex (`[md_quality]` keys `vz_res_iqr`,
+  `vtxperp_res_iqr`). One MD alone should resolve it poorly (the 2S strips have little z information), but
+  attention across the patch may do better. Decide from the resolution whether vertex outputs help the decoder.
