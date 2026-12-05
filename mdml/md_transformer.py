@@ -239,9 +239,11 @@ class MDInputs:
     md_layer: torch.Tensor  # layer - FIRST_LAYER
     md_simIdx: torch.Tensor
     md_simIsFake: torch.Tensor  # no sim, or sim pT < pt_min
-    # (n_md, 3): sim q/pT, eta, phi; nan where md_simIdx < 0
-    md_simKinematics: torch.Tensor
-    # (n_md, 2): asinh(sim_vz / SIM_VZ_SCALE), log1p(sim_vtxperp / SIM_VTXPERP_SCALE); nan where md_simIdx < 0
+    md_simKinematics: torch.Tensor  # (n_md, 3): sim q/pT, eta, phi; nan if no sim
+    # (n_md, 2):
+    #   asinh(sim_vz / SIM_VZ_SCALE),
+    #   log1p(sim_vtxperp / SIM_VTXPERP_SCALE),
+    #   nan if no sim
     md_simVertex: torch.Tensor
 
     @classmethod
@@ -303,13 +305,13 @@ class MDInputs:
 class Patch:
     """The MDs of one patch and its margin, as indices into the event and the tensors the network and loss need."""
 
+    eta_centre: float
+    phi_centre: float
     md_idx: torch.Tensor  # (n,): index of each MD in the event
     md_inputs: torch.Tensor  # (n, n_inputs)
     md_layer: torch.Tensor
-    # (n, 2): (deta, dphi) to the centre, unscaled, for the attention windows
-    md_pos: torch.Tensor
-    # In the margin: context only, not in the loss or predictions
-    md_isMargin: torch.Tensor
+    md_pos: torch.Tensor  # (n, 2): unscaled (deta, dphi) to the centre, for windows
+    md_isMargin: torch.Tensor  # for context only, not in loss or predictions
     md_simIsFake: torch.Tensor
     md_simIdx: torch.Tensor
     md_simKinematics: torch.Tensor  # (n, 4): SIM_KINEMATICS, phi relative to the centre
@@ -348,12 +350,16 @@ class Patch:
         # Not wrapped: only its cos and sin are used
         md_simDphi = md_simKinematics[:, 2] - phi_centre
         return cls(
+            eta_centre=eta_centre,
+            phi_centre=phi_centre,
             md_idx=md_idx,
             md_inputs=torch.cat(md_inputs, dim=1),
             md_layer=mdi.md_layer[md_idx],
             md_pos=torch.stack([md_deta, md_dphi], dim=1),
-            md_isMargin=(md_deta.abs() > config["patch_eta"])
-            | (md_dphi.abs() > config["patch_phi"]),
+            md_isMargin=(
+                (md_deta.abs() > config["patch_eta"])
+                | (md_dphi.abs() > config["patch_phi"])
+            ),
             md_simIsFake=mdi.md_simIsFake[md_idx],
             md_simIdx=mdi.md_simIdx[md_idx],
             md_simKinematics=torch.stack(
@@ -401,25 +407,19 @@ def collate_patches(patches: list[Patch]) -> PatchBatch:
     def pad(tensors: list[torch.Tensor], value: float) -> torch.Tensor:
         return nn.utils.rnn.pad_sequence(tensors, batch_first=True, padding_value=value)
 
+    def is_valid(patch: Patch) -> torch.Tensor:
+        return torch.ones(len(patch.md_idx), dtype=torch.bool)
+
     return PatchBatch(
-        md_inputs=pad([pat.md_inputs for pat in patches], value=0),
-        md_layer=pad([pat.md_layer for pat in patches], value=0),
-        md_pos=pad([pat.md_pos for pat in patches], value=0),
-        md_isValid=pad(
-            [torch.ones(len(pat.md_idx), dtype=torch.bool) for pat in patches],
-            value=False,
-        ),
-        md_isMargin=pad([pat.md_isMargin for pat in patches], value=False),
-        md_simIsFake=pad([pat.md_simIsFake for pat in patches], value=False),
-        md_simIdx=pad([pat.md_simIdx for pat in patches], value=-1),
-        md_simKinematics=pad(
-            [pat.md_simKinematics for pat in patches],
-            value=torch.nan,
-        ),
-        md_simVertex=pad(
-            [pat.md_simVertex for pat in patches],
-            value=torch.nan,
-        ),
+        md_inputs=pad([p.md_inputs for p in patches], value=0),
+        md_layer=pad([p.md_layer for p in patches], value=0),
+        md_pos=pad([p.md_pos for p in patches], value=0),
+        md_isValid=pad([is_valid(p) for p in patches], value=False),
+        md_isMargin=pad([p.md_isMargin for p in patches], value=False),
+        md_simIsFake=pad([p.md_simIsFake for p in patches], value=False),
+        md_simIdx=pad([p.md_simIdx for p in patches], value=-1),
+        md_simKinematics=pad([p.md_simKinematics for p in patches], value=torch.nan),
+        md_simVertex=pad([p.md_simVertex for p in patches], value=torch.nan),
     )
 
 
