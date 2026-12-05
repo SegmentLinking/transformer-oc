@@ -6,9 +6,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from harness.pmatched import matched_sim
-from harness.trackcands import NO_HIT
 from mdml.data import MDsFromOneEvent
+from mdml.harness.pmatched import matched_sim
+from mdml.harness.trackcands import NO_HIT
 
 # Columns of md_predKinematics: q/pT, eta, cos phi, sin phi
 N_PRED_KINEMATICS = 4

@@ -7,7 +7,7 @@ of nominal-mode LSTNtuples. Every event of each file is evaluated. MDTransformer
 each event's .pt file from md_processing.py, in the --pt-dir directory.
 
 From the repo root:
-apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m harness.performance \
+apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m mdml.harness.performance \
     --file-list ../transformer-datasets/samples/ttbar/val.txt \
     --pt-dir ../transformer-datasets/samples/ttbar/val \
     --lstntuple-dir ../transformer-datasets/samples/ttbar/nominal \
@@ -31,14 +31,14 @@ from matplotlib.backends.backend_pdf import PdfPages
 import numpy as np
 import uproot
 
-from harness.constants import COLUMNS, SIM_COLUMNS
-from harness.metrics import (
+from mdml.harness.constants import COLUMNS, SIM_COLUMNS
+from mdml.harness.metrics import (
     DENOMINATOR_PT_MIN,
     is_denominator,
     is_duplicate,
     n_trackcands_per_sim,
 )
-from harness.trackcands import (
+from mdml.harness.trackcands import (
     trackcands_from_mds_matched_to_sim,
     trackcands_from_t5s,
 )

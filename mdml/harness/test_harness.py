@@ -2,7 +2,7 @@
 Tests for the harness, one section per module, bottom-up.
 
 From the repo root:
-apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m pytest harness/test_harness.py
+apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m pytest mdml/harness/test_harness.py
 """
 
 import os
@@ -11,14 +11,14 @@ import awkward as ak
 import numpy as np
 import pytest
 
-from harness.performance import read_file_list
-from harness.metrics import (
+from mdml.harness.performance import read_file_list
+from mdml.harness.metrics import (
     is_denominator,
     is_duplicate,
     n_trackcands_per_sim,
 )
-from harness.pmatched import UNMATCHED, best_sim, matched_sim
-from harness.trackcands import (
+from mdml.harness.pmatched import UNMATCHED, best_sim, matched_sim
+from mdml.harness.trackcands import (
     NO_HIT,
     trackcands_from_mds_matched_to_sim,
     trackcands_from_t5s,
