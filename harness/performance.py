@@ -1,9 +1,9 @@
 """
 Evaluate track candidates' performance on one dataset: efficiency, fake rate and duplicate rate, as key=value logs and pdf plots. The track candidates are LST T5s, a ground-truth check of the harness from MDs matched to sims, or
-an MD network's: SimpleMDNet or MDTransformer (--trackcands).
+MDTransformer's (--trackcands).
 
 The dataset's LSTNtuple files come from its file list (val.txt from md_processing.py), and are read from a directory
-of nominal-mode LSTNtuples. Every event of each file is evaluated. The MD networks (SimpleMDNet, MDTransformer) read
+of nominal-mode LSTNtuples. Every event of each file is evaluated. MDTransformer reads
 each event's .pt file from md_processing.py, in the --pt-dir directory.
 
 From the repo root:
@@ -14,7 +14,6 @@ apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m harness.performance 
     --trackcands t5 \
     --output output
 
-For SimpleMDNet, --trackcands simple_mdnet --model output/mdml/run_<date>/simple_mdnet.pt.
 For MDTransformer, --trackcands md_transformer --model output/mdml/md_transformer/run_<date>/md_transformer.pt
 --device cuda --n-files 1: its working point is chosen on the last validation events, so evaluate the first file only.
 """
@@ -44,10 +43,8 @@ from harness.trackcands import (
     trackcands_from_t5s,
 )
 from mdml.md_transformer import MDTransformerNet
-from mdml.simple_mdnet import SimpleMDNet
 
-TRACKCAND_SOURCES = ["t5", "mds_matched_to_sim", "simple_mdnet", "md_transformer"]
-MDNET_CLASSES = {"simple_mdnet": SimpleMDNet, "md_transformer": MDTransformerNet}
+TRACKCAND_SOURCES = ["t5", "mds_matched_to_sim", "md_transformer"]
 PT_BINS = np.geomspace(0.1, 50.0, 28)
 ETA_BINS = np.linspace(-2.4, 2.4, 25)
 PHI_BINS = np.linspace(-np.pi, np.pi, 25)
@@ -106,13 +103,13 @@ def main() -> None:
     lstntuple_files = read_file_list(path=args.file_list)
     if args.n_files is not None:
         lstntuple_files = lstntuple_files[: args.n_files]
-    simple_mdnet = None
-    if args.trackcands in MDNET_CLASSES:
+    md_transformer = None
+    if args.trackcands == "md_transformer":
         if not args.model or not os.path.exists(args.model):
             raise FileNotFoundError(
                 f"{args.trackcands} model not found at {args.model}"
             )
-        simple_mdnet = MDNET_CLASSES[args.trackcands].load(
+        md_transformer = MDTransformerNet.load(
             path=args.model,
             device=args.device,
         )
@@ -123,7 +120,7 @@ def main() -> None:
         trackcand_source=args.trackcands,
         drop_duplicate_cleaned=args.drop_duplicate_cleaned,
         min_layers=args.min_layers,
-        simple_mdnet=simple_mdnet,
+        md_transformer=md_transformer,
     )
     perf = concatenate_performances(perfs=all_perfs)
     log_totals(perf=perf, n_events=len(all_perfs))
@@ -180,13 +177,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--model",
         default=None,
-        help="MD networks only: the saved network, e.g. output/mdml/run_<date>/simple_mdnet.pt"
-        " or output/mdml/md_transformer/run_<date>/md_transformer.pt",
+        help="md_transformer only: the saved network, e.g."
+        " output/mdml/md_transformer/run_<date>/md_transformer.pt",
     )
     parser.add_argument(
         "--device",
         default="cpu",
-        help="MD networks only: where the network runs, e.g. cuda for md_transformer",
+        help="md_transformer only: where the network runs, e.g. cuda",
     )
     parser.add_argument(
         "--output",
@@ -209,11 +206,11 @@ def evaluate_events(
     trackcand_source: str,
     drop_duplicate_cleaned: bool,
     min_layers: int,
-    simple_mdnet: SimpleMDNet | MDTransformerNet | None,
+    md_transformer: MDTransformerNet | None,
 ) -> list[Performance]:
     """
     Evaluate every event of each LSTNtuple file, opening each file and reading entries one at a time.
-    pt_dir has one .pt file per event, which are used by MD models.
+    pt_dir has one .pt file per event, which are used by MDTransformer.
     """
     all_perfs = []
     for lstntuple_file in lstntuple_files:
@@ -232,7 +229,7 @@ def evaluate_events(
                     trackcand_source=trackcand_source,
                     drop_duplicate_cleaned=drop_duplicate_cleaned,
                     min_layers=min_layers,
-                    simple_mdnet=simple_mdnet,
+                    md_transformer=md_transformer,
                     pt_path=pt_path,
                 )
                 all_perfs.append(perf)
@@ -267,12 +264,12 @@ def evaluate_event(
     trackcand_source: str,
     drop_duplicate_cleaned: bool,
     min_layers: int,
-    simple_mdnet: SimpleMDNet | MDTransformerNet | None,
+    md_transformer: MDTransformerNet | None,
     pt_path: str,
 ) -> Performance:
     """
     One event: build track candidates, each with its sim from its source, and flag found sims, fakes and
-    duplicates. pt_path is the event's .pt file, read by MD models only.
+    duplicates. pt_path is the event's .pt file, read by MDTransformer only.
     """
     if trackcand_source == "t5":
         trackcands = trackcands_from_t5s(
@@ -286,7 +283,7 @@ def evaluate_event(
         )
     else:
         only_event = 0
-        trackcands = simple_mdnet.trackcands(paths=[pt_path])[only_event]
+        trackcands = md_transformer.trackcands(paths=[pt_path])[only_event]
 
     # Match track candidates to sim tracks
     trackcand_simIdx = trackcands.trackcand_simIdx

@@ -19,16 +19,6 @@ from mdml.data import (
     event_paths,
     read_event,
 )
-from mdml.simple_mdnet import (
-    N_INPUTS,
-    N_LAYERS,
-    SIM_KINEMATICS,
-    MDNet,
-    SimpleMDNet,
-    loss_terms,
-    md_inputs,
-    md_targets,
-)
 from mdml.trackcands import trackcands_from_mdclusters
 
 # data.py
@@ -77,7 +67,7 @@ def test_event_paths(tmp_path):
     ]
 
 
-# simple_mdnet.py
+# Shared by the tests below
 
 
 UNMATCHED = -999
@@ -107,69 +97,7 @@ def make_mds(
     )
 
 
-def test_md_inputs():
-    # MD 0: layer 1 at rt = 55 cm, z = -135 cm; MD 1: layer 11 with dphi = 0.005
-    md_features = torch.zeros(2, len(MD_FEATURES))
-    md_features[:, MD_FEATURES.index("layer")] = torch.tensor([1.0, 11.0])
-    md_features[0, MD_FEATURES.index("rt")] = 55.0
-    md_features[0, MD_FEATURES.index("z")] = -135.0
-    md_features[1, MD_FEATURES.index("dphi")] = 0.005
-    inputs = md_inputs(md_features=md_features)
-    assert inputs.shape == (2, N_INPUTS)
-    # Layer one-hot in the first N_LAYERS columns
-    assert inputs[0, :N_LAYERS].tolist() == [1.0] + [0.0] * (N_LAYERS - 1)
-    assert inputs[1, :N_LAYERS].tolist() == [0.0] * (N_LAYERS - 1) + [1.0]
-    # Then the scaled features, in FEATURE_SCALES order: rt, cosphi, sinphi, z, drt, dphi, ...
-    assert torch.allclose(inputs[0, N_LAYERS], torch.tensor(0.5))
-    assert torch.allclose(inputs[0, N_LAYERS + 3], torch.tensor(-0.5))
-    assert torch.allclose(inputs[1, N_LAYERS + 5], torch.tensor(0.5))
-
-
-def test_md_targets():
-    # MD 0: matched, sim pT 2 GeV, q -1; MD 1: matched to a 0.5 GeV sim; MD 2: unmatched
-    mds = make_mds(
-        md_simIdx=[3, 5, UNMATCHED],
-        sim_rows=[
-            {"sim_pt": 2.0, "sim_eta": 1.2, "sim_phi": math.pi / 2, "sim_q": -1.0},
-            {"sim_pt": 0.5, "sim_eta": 0.0, "sim_phi": 0.0, "sim_q": 1.0},
-            {name: UNMATCHED for name in SIM_FEATURES},
-        ],
-    )
-    md_simIsFake, md_simKinematics = md_targets(mds=mds, pt_min=0.8)
-    assert md_simIsFake.tolist() == [False, True, True]
-    assert md_simKinematics.shape == (3, len(SIM_KINEMATICS))
-    # q/pT, eta, cos phi, sin phi
-    assert torch.allclose(
-        input=md_simKinematics[0],
-        other=torch.tensor([-0.5, 1.2, 0.0, 1.0]),
-        atol=1e-6,
-    )
-
-
-def test_mdnet_shapes():
-    md_predIsFakeLogit, md_predKinematics = MDNet()(torch.zeros(7, N_INPUTS))
-    assert md_predIsFakeLogit.shape == (7,)
-    assert md_predKinematics.shape == (7, len(SIM_KINEMATICS))
-
-
-def test_loss_terms_ignores_fake_kinematics():
-    # MD 1 is fake: its predicted kinematics are far off, but don't enter the MSE
-    md_predIsFakeLogit = torch.tensor([0.0, 0.0])
-    md_predKinematics = torch.tensor(
-        [[1.0, 1.0, 1.0, 1.0], [100.0, 100.0, 100.0, 100.0]]
-    )
-    md_simIsFake = torch.tensor([False, True])
-    md_simKinematics = torch.tensor([[1.0, 1.0, 1.0, 3.0], [0.0, 0.0, 0.0, 0.0]])
-    loss_bce, loss_mse = loss_terms(
-        md_predIsFakeLogit=md_predIsFakeLogit,
-        md_predKinematics=md_predKinematics,
-        md_simIsFake=md_simIsFake,
-        md_simKinematics=md_simKinematics,
-    )
-    # Logit 0 is p = 0.5 for both MDs: BCE = ln 2
-    assert torch.allclose(loss_bce, torch.tensor(math.log(2.0)))
-    # One of the 4 kinematics off by 2: MSE = 4 / 4
-    assert torch.allclose(loss_mse, torch.tensor(1.0))
+# clustering.py
 
 
 def test_find_mdclusters():
@@ -193,6 +121,9 @@ def test_find_mdclusters():
         eps=0.1,
     )
     assert md_mdclusterIdx.tolist() == [0, 0, 0, 1, 1, 1, NO_MDCLUSTER, NO_MDCLUSTER]
+
+
+# trackcands.py
 
 
 def test_trackcands_from_mdclusters():
@@ -230,15 +161,3 @@ def test_trackcands_from_mdclusters():
     assert np.allclose(trackcands.trackcand_pt, [2.0, 4.0])
     assert np.allclose(trackcands.trackcand_eta, [1.0, -1.0])
     assert np.allclose(trackcands.trackcand_phi, [math.pi / 2, 0.0])
-
-
-def test_save_and_load(tmp_path):
-    simple_mdnet = SimpleMDNet(device="cpu", pt_min=0.7)
-    simple_mdnet.fake_cut = 0.6
-    simple_mdnet.eps = 0.08
-    path = os.path.join(tmp_path, "simple_mdnet.pt")
-    simple_mdnet.save(path=path)
-    loaded = SimpleMDNet.load(path=path, device="cpu")
-    assert (loaded.fake_cut, loaded.eps, loaded.pt_min) == (0.6, 0.08, 0.7)
-    inputs = torch.rand(5, N_INPUTS)
-    assert torch.equal(loaded.mdnet(inputs)[1], simple_mdnet.mdnet(inputs)[1])
