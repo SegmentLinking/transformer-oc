@@ -50,7 +50,8 @@ from mdml.data import (
     event_paths,
     read_event,
 )
-from mdml.trackcands import TrackCandidatesFromOneEvent, trackcands_from_mdclusters
+from mdml.harness.trackcands import EventTrackCandidates
+from mdml.trackcands import trackcands_from_mdclusters
 
 # LST outer-tracker layers 1-6 (barrel) and 7-11 (endcap), one-hot encoded
 FIRST_LAYER = 1
@@ -679,7 +680,7 @@ class MDTransformerNet:
             config=self.config,
         )
 
-    def trackcands(self, paths: list[str]) -> list[TrackCandidatesFromOneEvent]:
+    def trackcands(self, paths: list[str]) -> list[EventTrackCandidates]:
         """
         The track candidates of each event in paths, in the same order (the harness calls this). DBSCAN runs in
         cluster_space; the track candidates' pT, eta and phi always come from the predicted kinematics.
