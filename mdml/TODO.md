@@ -26,6 +26,9 @@ decisions in `README.md`.
 - [ ] Rename `training_interactive.yaml` to be `training_interactive_pod.yaml`
 - [ ] Push `training_interactive_job.yaml`
 - [ ] How to launch an automatic (non-interactive) training without hardcoding MD vs T3 training
+- [ ] Decide about putting the `LayerPairWindows` calibration constants (per-layer-pair eta and phi windows) into a
+  config file, instead of re-calculating them on every training run (2026-12-03), or deriving them from helix
+  trajectories. See the README's open note on `window_quantile` (keep `window_scale`).
 - [ ] Make the choice of training patch centres configurable: a random MD (now), or drawn at random from a uniform
   distribution in η (|η| ≤ 2.8) and φ. Random MDs put more patches in dense regions. The inference patch grid is
   not random (evenly spaced centres), but it gives every η/φ region one patch, so on average uniformly drawn
