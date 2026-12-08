@@ -39,6 +39,9 @@ class PCDataset(Dataset):
         phi_mask_center=0.0,
         normalization=None,
         center_seed=None,
+        eta_mask_margin=0.0,
+        phi_mask_margin=0.0,
+        max_t3s=None,
     ):
         """
         normalization: dict from normalization.compute_normalization (per-feature min/max and log columns).
@@ -46,6 +49,10 @@ class PCDataset(Dataset):
         center_seed: None draws random mask centers anew every time an event is loaded (training).
         An integer derives them from (center_seed, event index) instead, so each event always gets
         the same patch (validation: val_loss then changes only when the model does).
+        eta_mask_margin, phi_mask_margin: context around the patch. T3s within the half width plus the margin are kept, and
+        graph.in_loss marks those inside the patch itself (only they enter the loss). 0: no margin, no in_loss field.
+        max_t3s: shrink the patch (both half widths, in steps of 5%, around the same center) until it has at most this many T3s,
+        margin included. It bounds the memory of a training step. None: no limit.
         """
         self.data_dir = data_dir
         if normalization is None:
@@ -72,6 +79,11 @@ class PCDataset(Dataset):
         self.eta_mask_half_width = eta_mask_half_width
         self.phi_mask_half_width = phi_mask_half_width
         self.center_seed = center_seed
+        validate_margin(eta_mask_half_width, eta_mask_margin, 'eta')
+        validate_margin(phi_mask_half_width, phi_mask_margin, 'phi')
+        self.max_t3s = max_t3s
+        self.eta_mask_margin = eta_mask_margin
+        self.phi_mask_margin = phi_mask_margin
 
         self.graph_files = list_graph_files(data_dir)
 
@@ -118,14 +130,24 @@ class PCDataset(Dataset):
         if self.eta_mask_half_width is None and self.phi_mask_half_width is None:
             return
 
-        mask = eta_phi_mask(
-            eta=graph.x[:, self.eta_column],
-            phi=graph.x[:, self.phi_column],
-            eta_center=eta_center,
-            phi_center=phi_center,
-            eta_half_width=self.eta_mask_half_width,
-            phi_half_width=self.phi_mask_half_width,
-        )
+        scale = 1.0
+
+        def region(eta_margin, phi_margin):
+            return eta_phi_mask(
+                eta=graph.x[:, self.eta_column],
+                phi=graph.x[:, self.phi_column],
+                eta_center=eta_center,
+                phi_center=phi_center,
+                eta_half_width=None if self.eta_mask_half_width is None else scale * self.eta_mask_half_width + eta_margin,
+                phi_half_width=None if self.phi_mask_half_width is None else scale * self.phi_mask_half_width + phi_margin,
+            )
+
+        mask = region(self.eta_mask_margin, self.phi_mask_margin)
+        while self.max_t3s is not None and mask.sum() > self.max_t3s and scale > 0.05:
+            scale *= 0.95
+            mask = region(self.eta_mask_margin, self.phi_mask_margin)
+        if self.eta_mask_margin > 0 or self.phi_mask_margin > 0:
+            graph.in_loss = region(0.0, 0.0)  # a per-T3 field: cut to the mask below, like the others
 
         n_t3 = graph.x.shape[0]
         per_t3 = []
@@ -186,6 +208,12 @@ def eta_phi_mask(eta, phi, eta_center, phi_center, eta_half_width, phi_half_widt
         dphi = torch.atan2(torch.sin(phi - phi_center), torch.cos(phi - phi_center))
         mask &= dphi.abs() <= phi_half_width
     return mask
+
+
+def validate_margin(half_width, margin, name):
+    """Raise ValueError for a negative margin, or a margin in a coordinate that is not cut."""
+    if margin < 0 or (margin > 0 and half_width is None):
+        raise ValueError(f"{name}_mask_margin {margin} needs {name}_mask_half_width, and must not be negative")
 
 
 def validate_mask_args(eta_center, phi_center, eta_half_width, phi_half_width):

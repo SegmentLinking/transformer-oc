@@ -59,6 +59,9 @@ class ParticleTrackingDataModule(pl.LightningDataModule):
                 "phi_mask_center": self.config["phi_mask_center"],
                 "eta_mask_half_width": self.config["eta_mask_half_width"],
                 "phi_mask_half_width": self.config["phi_mask_half_width"],
+                "eta_mask_margin": self.config.get("eta_mask_margin", 0.0),
+                "phi_mask_margin": self.config.get("phi_mask_margin", 0.0),
+                "max_t3s": self.config.get("max_t3s_per_patch"),
                 "normalization": self.normalization,
             }
             self.train_dataset = PCDataset(
@@ -181,6 +184,15 @@ class Trainer:
         else:
             raise ValueError(f"Unknown model type: {model_type}")
 
+        if self.config.get('init_from') and not self.config.get('resume'):
+            # weights only (no optimizer or epoch): new heads that the file lacks keep their random initialization
+            state = torch.load(self.config['init_from'], map_location='cpu', weights_only=True)
+            missing, unexpected = model.model.load_state_dict(state, strict=False)
+            missing = [k for k in missing if not k.startswith('quality_head.')]
+            if missing or unexpected:
+                raise ValueError(f"{self.config['init_from']}: missing {missing}, unexpected {unexpected}")
+            print(f"Initialized the weights from {self.config['init_from']}")
+
         if self.config.get('compile', False):
             model.model = torch.compile(model.model, mode='reduce-overhead')
         
@@ -276,6 +288,11 @@ def main():
         config = load_config(args.config)
     else:
         raise ValueError("A configuration file must be provided with --config")
+    if config.get('gpu_memory_fraction') and torch.cuda.is_available():
+        # hard limit on this process's share of each GPU's memory (PyTorch's allocations; the CUDA context adds a few hundred MB)
+        for gpu in range(torch.cuda.device_count()):
+            torch.cuda.set_per_process_memory_fraction(config['gpu_memory_fraction'], gpu)
+        print(f"GPU memory limited to {config['gpu_memory_fraction']:.0%} of each visible GPU")
     set_seed(config['seed'])
     # Threads for torch's CPU ops in this process (DataLoader workers use 1 each regardless).
     # Unset: torch's default of one per physical core, which counts against per-user thread limits.

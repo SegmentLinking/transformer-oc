@@ -358,7 +358,8 @@ class ObjectCondensation(torch.nn.Module):
                     torch.cuda.empty_cache()
         
         # Fallback: per-object processing (slower but memory-safe)
-        chunk_rep_loss = torch.zeros(chunk_size, 1, device=coords.device, dtype=coords.dtype)
+        # a list, not a tensor filled in place, so that the gradient is kept
+        rep_loss_list = [torch.zeros(1, device=coords.device, dtype=coords.dtype) for _ in range(chunk_size)]
         chunk_mask_sum = torch.zeros(chunk_size, 1, device=coords.device, dtype=coords.dtype)
         
         max_points_per_batch = 5000  # Reduced back to 5000 for safety
@@ -399,7 +400,7 @@ class ObjectCondensation(torch.nn.Module):
                     
                     if batch_count > 0:
                         V_rep = beta_scale_k_chunk[i] * self.V_repulsive_func(distsq) * beta_batch
-                        total_loss += V_rep.sum().item()
+                        total_loss = total_loss + V_rep.sum()  # not .item(): that would drop the gradient
                         total_count += batch_count
                     
                     # Clean up batch tensors
@@ -407,7 +408,7 @@ class ObjectCondensation(torch.nn.Module):
                     if self.repulsive_distance_cutoff is not None:
                         del cutoff_mask
                 
-                chunk_rep_loss[i] = total_loss
+                rep_loss_list[i] = torch.as_tensor(total_loss, device=coords.device, dtype=coords.dtype).view(1)
                 chunk_mask_sum[i] = total_count
                 
             else:
@@ -427,13 +428,13 @@ class ObjectCondensation(torch.nn.Module):
                 
                 V_rep = beta_scale_k_chunk[i] * self.V_repulsive_func(distsq) * beta_not_obj
                 
-                chunk_rep_loss[i] = V_rep.sum()
+                rep_loss_list[i] = V_rep.sum().view(1)
                 chunk_mask_sum[i] = num_valid
                 
                 # Clean up
                 del coords_not_obj, beta_not_obj, distsq, V_rep
         
-        return chunk_rep_loss, chunk_mask_sum
+        return torch.stack(rep_loss_list), chunk_mask_sum
         
     def _payload_scaling(self, beta, asso_idx, K_k, M):
         '''
@@ -450,16 +451,16 @@ class ObjectCondensation(torch.nn.Module):
         return self._scatter_to_N_indices(pl_scaling_k_m, asso_idx, M) # N x 1
 
 
-    def _compute_potentials(self, beta_scale, beta_scale_k, coords, coords_k, coords_k_m, M, M_not, fractions=None):
+    def _compute_potentials(self, beta_scale, beta_scale_k, coords, coords_k, coords_k_m, M, M_not, fractions=None, repulsive_scale=None):
         '''
         Helper function for computing attractive and repulsive potentials.
         Can be used with gradient checkpointing.
         '''
         L_V_k = self._attractive_potential(beta_scale, beta_scale_k, coords_k, coords_k_m, M, fractions)
-        L_rep_k = self._repulsive_potential(beta_scale, beta_scale_k, coords, coords_k, M_not)
+        L_rep_k = self._repulsive_potential(beta_scale if repulsive_scale is None else repulsive_scale, beta_scale_k, coords, coords_k, M_not)
         return L_V_k, L_rep_k
 
-    def forward(self, beta, coords, asso_idx, row_splits, fractions=None):
+    def forward(self, beta, coords, asso_idx, row_splits, fractions=None, repulsive_charge_floor=None):
         '''
         Inputs:
             beta (torch.Tensor): The beta values for each object, shape (N, 1)
@@ -476,6 +477,9 @@ class ObjectCondensation(torch.nn.Module):
                                         - noise term: s_B * (1 - fractions) * beta for every point.
                                         Repulsion and the choice of condensation point are unchanged.
                                         None: 1 for object points, 0 for noise (standard OC).
+            repulsive_charge_floor (torch.Tensor, optional): Minimum charge of each point in the repulsive potential,
+                                        shape (N, 1). A point's charge otherwise follows its beta, so noise points
+                                        (trained to low beta) are pushed away from objects only weakly.
         '''
         #check inputs
         assert beta.dim() == 2 and beta.size(1) == 1
@@ -486,6 +490,10 @@ class ObjectCondensation(torch.nn.Module):
         asso_idx = asso_idx.squeeze(1)
 
         beta_scale = self.v_beta_scaling(beta / (1. + self.beta_scaling_epsilon)) + self.q_min # K x 1
+
+        repulsive_scale = None
+        if repulsive_charge_floor is not None:
+            repulsive_scale = torch.maximum(beta_scale, repulsive_charge_floor)
 
         # get the matrices, row splits will be encoded in M and M_not
         # and are not needed after this
@@ -502,7 +510,7 @@ class ObjectCondensation(torch.nn.Module):
 
         # Compute potentials with optional gradient checkpointing
         L_V_k, L_rep_k = self._compute_potentials(
-            beta_scale, beta_scale_k, coords, coords_k, coords_k_m, M, M_not, fractions
+            beta_scale, beta_scale_k, coords, coords_k, coords_k_m, M, M_not, fractions, repulsive_scale
         )
 
         # Use repeat_interleave to assign batch indices
