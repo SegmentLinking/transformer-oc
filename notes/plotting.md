@@ -51,7 +51,7 @@ apptainer exec -B /ceph /ceph/users/atuna/ml-tracking.sif python3 analysis/compa
 | `--t5-dup-bitmask 0,4` | Keep only the T5s whose `t5_isDupBitmask` is one of these values. |
 | `--lst-label` | The legend label of each `--lst` curve, in order (default `LST T5` or `LST T5 + T4`, with `(dup. bitmask 0, 4)` after `T5` when `--t5-dup-bitmask` is given). |
 | `--fake-ymax eta=0.08,pt=0.05,ptlog=0.15` | A fixed top for the fake rate y axes, for example to give two sets of plots the same range. Without it, the top is chosen from the data so the highest point sits at most 60% up, under the legend. The script prints the value it used. |
-| `--config` | The config with the pT and η bins (`config_retrain_D_large.yaml`). |
+| `--config` | The config with the pT and η bins (`config_retrain_t3model.yaml`). |
 | `--n-events` | Use only the first N events (default: all events of the shortest ntuple). |
 | `--output` | The output directory. |
 
@@ -75,7 +75,7 @@ apptainer exec -B /ceph /ceph/users/atuna/ml-tracking.sif python3 analysis/compa
     --model "new model, $\\geq$ 4 layers=$N" --model "new model, $\\geq$ 5 layers=$N" \
     --min-layers 4 --min-layers 5 --colour "#8e44ad" --colour "#eda100" --marker D --marker v \
     --lst t5 --fake-ymax eta=0.08,pt=0.05,ptlog=0.15 \
-    --config config_retrain_D_large.yaml --output $O
+    --config config_retrain_t3model.yaml --output $O
 ```
 
 For other versions of the same plot, change these options:
@@ -96,7 +96,7 @@ Use this route for LSTNtuples made without the model, such as the CMSSW LSTNtupl
 
 ```bash
 apptainer exec --nv -B /ceph,/ceph/cms,/ceph/cms_ech /ceph/users/atuna/ml-tracking-aarora.sif python3 analysis/main.py \
-    --config config_retrain_D_large.yaml --output output/lightning_logs/version_8/ \
+    --config config_retrain_t3model.yaml --output output/lightning_logs/version_8/ \
     --plot-output output/lightning_logs/version_8/analysis/offline_test500 \
     --split test --n-events 500 --epsilon 0.04 --beta 0.01 --min-layers 4 5 --t5 --t5t4 --t5-dup-bitmask 0,4
 ```
