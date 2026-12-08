@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
   auto refBuf = readFile(prefix + "_ref.bin");
   const int64_t n = readInt64(xBuf, 0);
   const int64_t latent = readInt64(refBuf, 8);
-  auto xRaw = torch::from_blob(xBuf.data() + 8, {n, 49}, torch::kFloat32).clone();
+  auto xRaw = torch::from_blob(xBuf.data() + 8, {n, 40}, torch::kFloat32).clone();
   auto betaRef = torch::from_blob(refBuf.data() + 16, {n}, torch::kFloat32).clone();
   auto hRef = torch::from_blob(refBuf.data() + 16 + 4 * n, {n, latent}, torch::kFloat32).clone();
 

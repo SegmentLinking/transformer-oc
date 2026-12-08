@@ -2,7 +2,7 @@
 
 Takes the raw features of one graph (optionally only the first --n rows), runs the exported TorchScript module
 on CPU, and writes little-endian binary files:
-    <prefix>_x.bin    int64 N, then float32 x_raw[N,49]
+    <prefix>_x.bin    int64 N, then float32 x_raw[N,40]
     <prefix>_ref.bin  int64 N, int64 latent_dim, then float32 beta[N], float32 H[N,latent_dim]
 
 usage: python3 export/make_cpp_testdata.py --model <file.pt> --graph <graph_X.pt> --out-prefix <prefix> [--n 20000]
