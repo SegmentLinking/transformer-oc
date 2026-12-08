@@ -31,5 +31,15 @@ T5_COLUMNS = [
     "t5_isDupBitmask",
     "t5_nLayers",
 ]
+# Read only for T4 track candidates, not in COLUMNS: older LSTNtuples (ttbar/nominal) have t4_isDup instead of
+# t4_isDupBitmask
+T4_COLUMNS = [
+    "t4_simIdx",
+    "t4_fakeScore",
+    "t4_pt",
+    "t4_eta",
+    "t4_phi",
+    "t4_isDupBitmask",
+]
 # Everything the harness reads, for every event
 COLUMNS = SIM_COLUMNS + MD_COLUMNS + T5_COLUMNS

@@ -1,23 +1,32 @@
 # Evaluation harness
 
 Common metrics for track candidates. Every method's track candidates go through the
-same code and come out as the same numbers, so "A is better than B" means the same thing every time. We are comparing MD-based models against the T5 model.
+same code and come out as the same numbers, so "A is better than B" means the same thing every time. We are comparing MD-based models against LST's outer-tracker track candidates: T5s, and T5s with T4s.
 
 This file is the living design note: update it whenever a decision is made or changed.
 
 ## Performance references
 
-The current performance measurements for T5s and MDs built from sim indices are:
+The current performance measurements on the 700 validation events, for LST's track candidates on the CMSSW_20_1_0_pre6 LSTNtuples (`ttbar/nominal_pre6`), are below. "Cleaned" (the default) drops T5s and T4s removed by LST's duplicate cleaning, but not by cross-cleaning:
 
-| Track candidates | Efficiency | Fake rate |
-|---|---|---|
-| All T5s | 0.7882 ± 0.0022 | 0.0188 |
-| T5s after cleaning | 0.7875 ± 0.0022 | 0.0079 |
-| MDs matched to sim tracks (≥1 layer) | 0.9191 ± 0.0015 | 0 |
-| MDs matched to sim tracks (≥2 layers) | 0.8983 ± 0.0016 | 0 |
-| MDs matched to sim tracks (≥3 layers) | 0.8823 ± 0.0017 | 0 |
-| MDs matched to sim tracks (≥4 layers) | 0.8660 ± 0.0018 | 0 |
-| MDs matched to sim tracks (≥5 layers) | 0.8429 ± 0.0020 | 0 |
+| Track candidates | Efficiency | Fake rate | Duplicate rate |
+|---|---|---|---|
+| T5s, cleaned (`t5`) | 0.7873 ± 0.0022 | 0.0074 | 0.0401 |
+| T5s + T4s, cleaned (`t5_and_t4`) | 0.7933 ± 0.0022 | 0.0219 | 0.0392 |
+| All T5s (`t5 --keep-duplicate-cleaned`) | 0.7880 ± 0.0022 | 0.0188 | 0.0506 |
+| All T5s + T4s (`t5_and_t4 --keep-duplicate-cleaned`) | 0.7948 ± 0.0022 | 0.0278 | 0.0501 |
+
+On the earlier LSTNtuples (`ttbar/nominal`), T5s gave 0.7875 ± 0.0022, 0.0079 and 0.0402 cleaned, and 0.7882 ± 0.0022, 0.0188 and 0.0506 all.
+
+The ground truth, MDs matched to sim tracks (earlier LSTNtuples), has no fakes and no duplicates:
+
+| Track candidates | Efficiency |
+|---|---|
+| MDs matched to sim tracks (≥1 layer) | 0.9191 ± 0.0015 |
+| MDs matched to sim tracks (≥2 layers) | 0.8983 ± 0.0016 |
+| MDs matched to sim tracks (≥3 layers) | 0.8823 ± 0.0017 |
+| MDs matched to sim tracks (≥4 layers) | 0.8660 ± 0.0018 |
+| MDs matched to sim tracks (≥5 layers) | 0.8429 ± 0.0020 |
 
 This provides important references for performance we can target with a MD-based ML approach. We should be able to reach 78 percent efficiency, and we probably cannot exceed 92 percent efficiency.
 
@@ -25,6 +34,7 @@ This provides important references for performance we can target with a MD-based
 
 - **Track candidates**, per event: each track candidate is a set of LST hit indices, its matched sim, a score, and reconstructed q/pT, η and φ. Each builder assigns the sim from its own source:
   - T5s: LST's `t5_simIdx`
+  - T4s: LST's `t4_simIdx`. The LSTNtuple stores no T4 hits, so a T4 track candidate's hits are all padding.
   - MDs matched to sim: the LST `md_simIdx` which matches to all MDs
   - MDTransformer: per-hit sim indices from the `.pt` file
 - **Truth**, from the LSTNtuple of the same event: the sim track properties, for the efficiency denominator. Use ntuples made in LST's nominal mode (`all_sim_tracks` off): they store only the hard-scatter sims, as the first n_sims entries of the full sim list, while per-hit sim indices refer to the full list. So a sim index >= n_sims (the length of the `sim_*` branches) is pileup, and a track candidate's matched sim can be beyond `sim_*`.
@@ -43,8 +53,8 @@ Each is one small module with its own test, checked against the previous impleme
 
 1. **`pmatched.py`:** over a track candidate's unique hits, count the hits of each sim (a hit with two sims counts for both). The track candidate matches a sim with more than 75% of its hits, as LST. Given a map from hit index to sims. Not used by T5s or the ground truth, which carry their own sim; used by MDTransformer, through `mdml/trackcands.py`. Check: reproduced LST's `t5_simIdx`.
 2. **`metrics.py`:** the efficiency denominator (LST's type 7: charged, pT ≥ 1 GeV, |η| ≤ 2.4, vertex near the beam spot, hard scatter), then efficiency, fake rate and duplicate rate from the matches.
-3. **`trackcands.py`:** an `EventTrackCandidates` dataclass of per-event arrays (not one object per track candidate: an event has about 60k T5s), and functions that build it from T5s and from the ground truth. MDTransformer builds its own (`MDTransformerNet.trackcands`, with `trackcands_from_mdclusters` in `mdml/trackcands.py`).
-4. **`performance.py`:** the driver: the dataset's LSTNtuple files from its file list (`train.txt`, `val.txt` or `test.txt` from `md_processing.py`; never reshuffled), then track candidates (T5s, the ground truth from MDs matched to sims, or MDTransformer, by `--trackcands`) through 2–3, with plots.
+3. **`trackcands.py`:** an `EventTrackCandidates` dataclass of per-event arrays (not one object per track candidate: an event has about 60k T5s), and functions that build it from T5s, T4s, both, and from the ground truth. MDTransformer builds its own (`MDTransformerNet.trackcands`, with `trackcands_from_mdclusters` in `mdml/trackcands.py`).
+4. **`performance.py`:** the driver: the dataset's LSTNtuple files from its file list (`train.txt`, `val.txt` or `test.txt` from `md_processing.py`; never reshuffled), then track candidates (T5s, T5s and T4s, the ground truth from MDs matched to sims, or MDTransformer, by `--trackcands`) through 2–3, with plots.
 
 Later: comparison at matched efficiency (tune score thresholds on the training set), and the decision rule.
 
@@ -63,7 +73,7 @@ Later: comparison at matched efficiency (tune score thresholds on the training s
 | 2026-11-14 | `best_sim` also reproduces LST's pMatched exactly: hits with no sim compete as one more "sim" (fraction 0 if they outnumber the best sim, or tie and appear first). Costs order dependence in that tie; never changes a match. On 10 events: 15534 / 15534 5-layer T5s agree with `t5_pMatched`. |
 | 2026-11-14 | Rebuilt piece by piece with review; the previous version is kept outside the repo for comparison. |
 | 2026-11-15 | A T5 track candidate is its 10 base hits (5 base MDs), as LST matches T5s; the extension-layer hits that `t5_hitIndices` appends are left out. Open: how to treat extension hits (asking colleagues). |
-| 2026-11-15 | All T5s are track candidates by default (focus on efficiency and fake rate). `trackcands_from_t5s(drop_duplicate_cleaned=True)` drops those removed by LST's T5-T5 duplicate cleaning (`t5_isDupBitmask` bits 1, 2), to try later. |
+| 2026-11-15 | Superseded 2026-12-08 (cleaned T5s by default). All T5s are track candidates by default (focus on efficiency and fake rate). `trackcands_from_t5s(drop_duplicate_cleaned=True)` drops those removed by LST's T5-T5 duplicate cleaning (`t5_isDupBitmask` bits 1, 2), to try later. |
 | 2026-11-15 | Track candidate hits are a numpy int array, shape (n_trackcands, n_hits_max), padded with `NO_HIT = -999`, so every `EventTrackCandidates` field is numpy. Strip padding (`hit >= 0`) before matching: a padded slot would count as a hit with no sim. T5s use exactly 10 base hits, so no padding yet. |
 | 2026-11-15 | The manifest records LSTNtuple file names, not paths. The same inputs exist as all-sim ntuples (training) and nominal ntuples (evaluation), with the same names and event order. The harness joins `lstntuple_file` with the nominal directory it's given. Checked: one file entry by entry against both all-sim copies (100 / 100 entries agree on the number of MDs, the number of T5s and the sum of T5 pT), and 84 / 84 manifest events in 28 finished nominal files have as many OT MDs as their `.pt` files. |
 | 2026-11-15 | Ground-truth check of the harness: `trackcands_from_mds_matched_to_sim` makes one track candidate per stored sim from the hits of its OT MDs with `md_simIdx` equal to the sim (both hits from it), optionally requiring `min_layers` unique `md_layer` values. Expect no fakes, and efficiency equal to the fraction of denominator sims with such an MD. A check from hits matched to sims (no MDs) would need per-hit LSTNtuple branches (each OT hit's sims and layer by LST hit index), which the LSTNtuple doesn't have: a change to `write_lst_ntuple.cc`, to raise with colleagues. |
@@ -73,3 +83,4 @@ Later: comparison at matched efficiency (tune score thresholds on the training s
 | 2026-11-18 | `trackcand_matching.py` is renamed `pmatched.py`, after LST's pMatched (the matched fraction, as in `t5_pMatched`), a name LST readers know. Its functions (`best_sim`, `matched_sim`) keep their names. |
 | 2026-11-18 | `events.py` is folded into `performance.py`: its only function, `read_file_list`, was two lines and only `performance.py` calls it. Its tests stay in `test_harness.py`, which now imports `harness.performance` and so also needs `mdml`, `uproot` and `matplotlib`. The file lists hold LSTNtuple file names, not paths, for the reason in the 2026-11-15 manifest row. |
 | 2026-12-05 | The harness moved from `transformer-oc/harness/` to `transformer-oc/mdml/harness/` (imports `mdml.harness.*`, run as `python3 -m mdml.harness.performance`): only MDML uses it, and the T3 ML work has its own harness. `EventTrackCandidates` is the only track-candidate container: `mdml/trackcands.py` builds it directly, and its copy `TrackCandidatesFromOneEvent` is deleted. SimpleMDNet is removed, so `--trackcands` is `t5`, `mds_matched_to_sim` or `md_transformer`. Output on the 100 validation events is unchanged, event by event. |
+| 2026-12-08 | Track candidates removed by LST's duplicate cleaning are dropped by default, for T5s and T4s: bits 1 and 2 of `t5_isDupBitmask` and `t4_isDupBitmask`, from `Kernels.h`. For T5s, bit 1 is shared-hit cleaning within a module and bit 2 embedding cleaning. For T4s both are shared-hit cleaning, removing the lower `t4_displacedScore` (no T4 embedding): bit 1 within a module (≥ 5 of 8 hits), bit 2 across modules (≥ 4 hits). Cross-cleaning (bit 4: T5s against pT5s/pT3s, T4s against T5s, pT5s and pT3s) is not applied. `--keep-duplicate-cleaned` keeps every T5 and T4. `--trackcands t5_and_t4` evaluates T5s and T4s together, as LST's best guess at outer-tracker track candidates. Without T4 cross-cleaning the T4s raise the fake rate: on pre6, cleaned T5s + T4s give 0.0219 against 0.0108 with cross-cleaning (0.7933 vs 0.7903 efficiency), since cleaned T4s alone are 49% fake and those surviving cross-cleaning 25%. To revisit with Jade. The `nominal_pre6` LSTNtuples are CMSSW_20_1_0_pre6 with [SegmentLinking/cmssw#315](https://github.com/SegmentLinking/cmssw/pull/315) (the `md_*_hitIdx` and `md_*_simIdxs` branches) and [#325](https://github.com/SegmentLinking/cmssw/pull/325) applied. #325 gives T4 cross-cleaning its own bit (`|= 4` in `TrackCandidate.h`) and writes `t4_isDupBitmask`; without it, cross-cleaned T4s get `isDup = true` (bit 1, written as `t4_isDup`) and would be dropped as T4-T4 duplicates. T4 columns are read only for `t5_and_t4`, so `t5` still runs on the earlier LSTNtuples. T4 score is `1 - t4_fakeScore`; nLayers is 4. |

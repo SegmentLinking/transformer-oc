@@ -1,5 +1,5 @@
 """
-Evaluate track candidates' performance on one dataset: efficiency, fake rate and duplicate rate, as key=value logs and pdf plots. The track candidates are LST T5s, a ground-truth check of the harness from MDs matched to sims, or
+Evaluate track candidates' performance on one dataset: efficiency, fake rate and duplicate rate, as key=value logs and pdf plots. The track candidates are LST T5s, LST T5s and T4s, a ground-truth check of the harness from MDs matched to sims, or
 MDTransformer's (--trackcands).
 
 The dataset's LSTNtuple files come from its file list (val.txt from md_processing.py), and are read from a directory
@@ -10,7 +10,7 @@ From the repo root:
 apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m mdml.harness.performance \
     --file-list ../transformer-datasets/samples/ttbar/val.txt \
     --pt-dir ../transformer-datasets/samples/ttbar/val \
-    --lstntuple-dir ../transformer-datasets/samples/ttbar/nominal \
+    --lstntuple-dir ../transformer-datasets/samples/ttbar/nominal_pre6 \
     --trackcands t5 \
     --output output
 
@@ -31,7 +31,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 import numpy as np
 import uproot
 
-from mdml.harness.constants import COLUMNS, SIM_COLUMNS
+from mdml.harness.constants import COLUMNS, SIM_COLUMNS, T4_COLUMNS
 from mdml.harness.metrics import (
     DENOMINATOR_PT_MIN,
     is_denominator,
@@ -41,10 +41,11 @@ from mdml.harness.metrics import (
 from mdml.harness.trackcands import (
     trackcands_from_mds_matched_to_sim,
     trackcands_from_t5s,
+    trackcands_from_t5s_and_t4s,
 )
 from mdml.md_transformer import MDTransformerNet
 
-TRACKCAND_SOURCES = ["t5", "mds_matched_to_sim", "md_transformer"]
+TRACKCAND_SOURCES = ["t5", "t5_and_t4", "mds_matched_to_sim", "md_transformer"]
 PT_BINS = np.geomspace(0.1, 50.0, 28)
 ETA_BINS = np.linspace(-2.4, 2.4, 25)
 PHI_BINS = np.linspace(-np.pi, np.pi, 25)
@@ -119,7 +120,7 @@ def main() -> None:
         lstntuple_dir=args.lstntuple_dir,
         pt_dir=args.pt_dir,
         trackcand_source=args.trackcands,
-        drop_duplicate_cleaned=args.drop_duplicate_cleaned,
+        drop_duplicate_cleaned=not args.keep_duplicate_cleaned,
         min_layers=args.min_layers,
         md_transformer=md_transformer,
     )
@@ -165,9 +166,9 @@ def parse_args() -> argparse.Namespace:
         help="where the track candidates come from",
     )
     parser.add_argument(
-        "--drop-duplicate-cleaned",
+        "--keep-duplicate-cleaned",
         action="store_true",
-        help="t5 only: drop T5s removed by LST's T5-T5 duplicate cleaning",
+        help="t5 and t5_and_t4 only: keep T5s and T4s removed by LST's duplicate cleaning (dropped by default)",
     )
     parser.add_argument(
         "--min-layers",
@@ -213,6 +214,9 @@ def evaluate_events(
     Evaluate every event of each LSTNtuple file, opening each file and reading entries one at a time.
     pt_dir has one .pt file per event, which are used by MDTransformer.
     """
+    columns = COLUMNS
+    if trackcand_source == "t5_and_t4":
+        columns = COLUMNS + T4_COLUMNS
     all_perfs = []
     for lstntuple_file in lstntuple_files:
         with uproot.open(os.path.join(lstntuple_dir, lstntuple_file)) as root_file:
@@ -223,7 +227,7 @@ def evaluate_events(
                 event = read_event(
                     tree=tree,
                     entry=entry,
-                    columns=COLUMNS,
+                    columns=columns,
                 )
                 perf = evaluate_event(
                     event=event,
@@ -274,6 +278,11 @@ def evaluate_event(
     """
     if trackcand_source == "t5":
         trackcands = trackcands_from_t5s(
+            event=event,
+            drop_duplicate_cleaned=drop_duplicate_cleaned,
+        )
+    elif trackcand_source == "t5_and_t4":
+        trackcands = trackcands_from_t5s_and_t4s(
             event=event,
             drop_duplicate_cleaned=drop_duplicate_cleaned,
         )
