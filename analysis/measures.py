@@ -41,7 +41,9 @@ def run_inference_and_clustering(
     profiler=None,
     enable_profiling=False,
     raw_eta_phi=False,
+    quality_threshold=None,
 ):
+    # quality_threshold: also reject T3s whose quality head gives P(>= 5 of 6 hits matched) below this (needs a quality head)
     # raw_eta_phi: pass the dataset's raw eta/phi to the model's neighbor search, as training does
     # since the normalization moved to normalization.json. False keeps the legacy neighbor search
     # that older checkpoints were trained with.
@@ -83,6 +85,15 @@ def run_inference_and_clustering(
             out = model(x, batch, **coords)
             X = out["H"]
             beta = out["B"]
+
+    if quality_threshold is not None:
+        if "Q" not in out:
+            raise ValueError("quality_threshold is set but the model has no quality head")
+        from model import quality_score  # only here: model.py needs fastgraphcompute
+        good = quality_score(out["Q"]) >= quality_threshold
+        # beta 0 is below any beta threshold: those T3s are not clustered
+        beta = torch.where(good.view(-1, 1), beta, torch.zeros_like(beta))
+        beta_threshold = 0.0 if beta_threshold is None else beta_threshold
 
     # Transfer to CPU
     if profiler:

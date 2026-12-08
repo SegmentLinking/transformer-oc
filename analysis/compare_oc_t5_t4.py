@@ -132,6 +132,10 @@ def process(arrays, all_results, n_objects, args, vxy_results=None):
         used[obj] = ak.ones_like(arrays[f"{obj}_isFake"]) == 1
         if obj == "oc" and args.oc_min_layers > 0:
             used[obj] = arrays["oc_nLayers"] >= args.oc_min_layers
+        if obj == "t5" and getattr(args, "t5_dup_bitmask", None):
+            # only the T5s whose isDupBitmask is one of these values (e.g. 0 and 4: kept by LST's T5 duplicate cleaning)
+            bitmask = arrays["t5_isDupBitmask"]
+            used[obj] = used[obj] & sum((bitmask == value) for value in args.t5_dup_bitmask) > 0
         matched = (arrays[f"sim_{obj}IdxAllFrac"] > MATCH_FRAC) & take(used[obj], arrays[f"sim_{obj}IdxAll"])
         n_matched[obj] = ak.sum(matched, axis=2)
 
@@ -156,7 +160,7 @@ def process(arrays, all_results, n_objects, args, vxy_results=None):
             for results in all_results:
                 results[name]["duplicate"].fill(pt, eta, duplicate[plotted])
             n_objects[name] += ak.sum(used[obj])
-            if len(objs) == 1 and not (obj == "oc" and args.oc_min_layers > 0):
+            if len(objs) == 1 and not (obj == "oc" and args.oc_min_layers > 0) and not (obj == "t5" and getattr(args, "t5_dup_bitmask", None)):
                 # cross-check with the flag of the ntuple
                 if not ak.all(duplicate == (arrays[f"{obj}_isDuplicate"] == 1)):
                     raise RuntimeError(f"{obj}_isDuplicate differs from the recomputed duplicate flag")
@@ -186,7 +190,7 @@ def plot_metric(results, series, metric, title, subtitle, path):
             rate = num[ok] / den[ok]
             lo, hi = clopper_pearson(num[ok], den[ok])
             ax.errorbar(
-                centres[ok], rate, yerr=[rate - lo, hi - rate], color=colour, marker=marker, markersize=6.5,
+                centres[ok], rate, yerr=[rate - lo, hi - rate], color=colour, marker=marker, markersize=5,
                 markeredgecolor=SURFACE, markeredgewidth=1.2, linewidth=2, elinewidth=1.2, label=label,
                 zorder=2 if len(objs) > 1 else 3,  # the sum goes under its parts, which it often overlaps
             )
@@ -211,6 +215,11 @@ def plot_metric(results, series, metric, title, subtitle, path):
     plt.close(fig)
 
 
+CMS_MARKER_SIZE = 4  # cms_* plots (and plot_ball_decoder.py, compare_oc_models.py)
+# colour and marker of the model curve of each layer cut and of each LST series (compare_oc_models.py, analysis/main.py)
+LAYER_CUT_STYLE = {3: ("#1baf7a", "o"), 4: ("#8e44ad", "D"), 5: ("#eda100", "v")}
+LST_STYLE = {"t5": ("red", "s"), "t5t4": ("#3f90da", "P"), "tc": ("#717581", "X")}
+FAKE_YMAX_STEPS = [0.02, 0.03, 0.05, 0.08, 0.1, 0.15, 0.2, 0.3, 0.5, 0.8]  # fake rate y-axis tops (draw_cms)
 # labels and colours of compare_oc_t5_t4_md.py for the cms_* plots
 CMS_SERIES = {"oc": ("Transformer OC", "blue"), "t5": ("LST T5s", "red"), "t4": ("LST T4s", "green"),
               "t5t4": ("LST T5s + T4s", "orange")}
@@ -230,7 +239,7 @@ def plot_efficiency_vxy(vxy_results, series, subtitle, path):
         ok = counts.den > 0
         rate = counts.num[ok] / counts.den[ok]
         lo, hi = clopper_pearson(counts.num[ok], counts.den[ok])
-        ax.errorbar(centres[ok], rate, yerr=[rate - lo, hi - rate], color=colour, marker=marker, markersize=6.5,
+        ax.errorbar(centres[ok], rate, yerr=[rate - lo, hi - rate], color=colour, marker=marker, markersize=5,
                     markeredgecolor=SURFACE, markeredgewidth=1.2, linewidth=2, elinewidth=1.2, label=label,
                     zorder=2 if len(objs) > 1 else 3)
     ax.set_xlabel("sim track vertex vxy [cm] (last bin: overflow)", color=INK_SECONDARY, fontsize=11)
@@ -259,7 +268,7 @@ def plot_efficiency_vxy_cms(vxy_results, series, sample, output):
             rate = counts.num[ok] / counts.den[ok]
             lo, hi = clopper_pearson(counts.num[ok], counts.den[ok])
             ax.errorbar(centres[ok], rate, yerr=[rate - lo, hi - rate], fmt=marker, color=colour, label=label,
-                        capsize=3, markersize=5)
+                        capsize=2, markersize=CMS_MARKER_SIZE)
         ax.set_xlabel(r"Simulated track $r_{vertex}$ [cm]")
         ax.set_ylabel("Efficiency")
         ax.set_ylim(0, 1.19)
@@ -273,42 +282,73 @@ def plot_efficiency_vxy_cms(vxy_results, series, sample, output):
         plt.close(fig)
 
 
-def plot_metric_cms(results, series, metric, title, output, sample="PU200 ttbar"):
-    """One plot per variable, in the style of compare_oc_t5_t4_md.py; empty bins are not drawn."""
-    counts = results[series[0][0]][metric]
-    centers = {"pt": (counts.pt_bins[:-1] + counts.pt_bins[1:]) / 2, "eta": (counts.eta_bins[:-1] + counts.eta_bins[1:]) / 2}
+def cms_bins(config):
+    """pT and eta bins of the cms_* plots, from the config, as in compare_oc_t5_t4_md.py."""
+    pt = np.linspace(config.get("pt_bins_start", 0.5), config.get("pt_bins_end", 2.0), config.get("pt_bins_count", 50))
+    eta = np.linspace(config.get("eta_bins_start", -4), config.get("eta_bins_end", 4), config.get("eta_bins_count", 50))
+    return pt, eta
+
+
+def draw_cms(curves, metric, var, title, path, sample="PU200 ttbar", logx=False, ymax=None, xlabel=None):
+    """
+    One cms_* plot, in the style of compare_oc_t5_t4_md.py; empty bins are not drawn. Also used by plot_ball_decoder.py and
+    compare_oc_models.py, so that their plots are the same. curves: (label, colour, marker, bin edges, num, den).
+    logx: log pT axis (for the wide PT_BINS), points at the geometric bin centres. ymax: fixed top of the y axis (e.g. the same
+    range for several sets of plots), else from the data. xlabel: overrides the default x label (e.g. analysis/main.py's
+    duplicate rate, which is per sim track). Returns the top of the y axis.
+    """
     xlabels = {
         ("efficiency", "pt"): "Simulated track $p_T$ [GeV]", ("efficiency", "eta"): r"Simulated track $\eta$",
         ("fake", "pt"): "Reconstructed track $p_T$ [GeV]", ("fake", "eta"): r"Reconstructed track $\eta$",
         ("duplicate", "pt"): "Reconstructed track $p_T$ [GeV]", ("duplicate", "eta"): r"Reconstructed track $\eta$",
+        ("efficiency", "vxy"): r"Simulated track $r_{vertex}$ [cm] (last bin: overflow)",
     }
     ylims = {"efficiency": (0, 1.19), "fake": (0, 0.3), "duplicate": (0, 0.2)}
     with plt.style.context(hep.style.CMS):  # not hep.style.use, which would also restyle the other plots
-        for var in ("pt", "eta"):
-            fig, ax = plt.subplots(figsize=(12, 8))
-            top = 0.0
-            for name, _, _, _, marker in series:
-                label, colour = CMS_SERIES[name]
-                counts = results[name][metric]
-                num, den = counts.num[var], counts.den[var]
-                ok = den > 0
-                rate = num[ok] / den[ok]
-                lo, hi = clopper_pearson(num[ok], den[ok])
-                ax.errorbar(centers[var][ok], rate, yerr=[rate - lo, hi - rate], fmt=marker, color=colour, label=label,
-                            capsize=3, markersize=5)
-                top = max(top, np.max(rate, initial=0.0))
-            ax.set_xlabel(xlabels[(metric, var)])
-            ax.set_ylabel(title)
-            low, high = ylims[metric]
-            ax.set_ylim(low, high if metric == "efficiency" else max(high, min(1.19, 1.4 * top)))
-            hep.cms.label("Preliminary", data=False, rlabel=r"Phase-2 (14 TeV)", ax=ax)
-            ax.text(0.95, 0.95, cms_sample_text(sample), transform=ax.transAxes, fontsize=20,
-                    verticalalignment="top", horizontalalignment="right")
-            ax.legend()
-            ax.grid(True, alpha=0.3)
-            fig.tight_layout()
-            fig.savefig(os.path.join(output, f"cms_{metric}_{var}.png"), dpi=300, bbox_inches="tight")
-            plt.close(fig)
+        fig, ax = plt.subplots(figsize=(12, 8))
+        top = 0.0
+        for label, colour, marker, bins, num, den in curves:
+            centers = np.sqrt(bins[:-1] * bins[1:]) if logx else (bins[:-1] + bins[1:]) / 2
+            ok = den > 0
+            rate = num[ok] / den[ok]
+            lo, hi = clopper_pearson(num[ok], den[ok])
+            ax.errorbar(centers[ok], rate, yerr=[rate - lo, hi - rate], fmt=marker, color=colour, label=label,
+                        capsize=2, markersize=CMS_MARKER_SIZE)
+            top = max(top, np.max(rate, initial=0.0))
+        if logx:
+            ax.set_xscale("log")
+            ax.set_xticks([1, 2, 5, 10, 20, 50], labels=["1", "2", "5", "10", "20", "50"])
+        ax.set_xlabel(xlabel or xlabels[(metric, var)])
+        ax.set_ylabel(title)
+        low, high = ylims[metric]
+        if metric == "fake":
+            # Fit the range to the data, the highest point at most 60% up, so the legend (upper left) sits above it
+            high = next((step for step in FAKE_YMAX_STEPS if top <= 0.6 * step), 1.19)
+        elif metric != "efficiency":
+            high = max(high, min(1.19, 1.4 * top))
+        if ymax is not None:
+            high = ymax
+        ax.set_ylim(low, high)
+        hep.cms.label("Preliminary", data=False, rlabel=r"Phase-2 (14 TeV)", ax=ax)
+        ax.text(0.95, 0.95, cms_sample_text(sample), transform=ax.transAxes, fontsize=20,
+                verticalalignment="top", horizontalalignment="right")
+        ax.legend(loc="upper left" if metric == "fake" else "best")
+        ax.grid(True, alpha=0.3)
+        fig.tight_layout()
+        fig.savefig(path, dpi=300, bbox_inches="tight")
+        plt.close(fig)
+    return high
+
+
+def plot_metric_cms(results, series, metric, title, output, sample="PU200 ttbar"):
+    """One plot per variable, in the style of compare_oc_t5_t4_md.py; empty bins are not drawn."""
+    for var in ("pt", "eta"):
+        curves = []
+        for name, _, _, _, marker in series:
+            label, colour = CMS_SERIES[name]
+            counts = results[name][metric]
+            curves.append((label, colour, marker, counts.pt_bins if var == "pt" else counts.eta_bins, counts.num[var], counts.den[var]))
+        draw_cms(curves, metric, var, title, os.path.join(output, f"cms_{metric}_{var}.png"), sample)
 
 
 def main():
@@ -335,9 +375,7 @@ def main():
 
     with open(args.config) as f:
         config = yaml.safe_load(f)
-    # bins of the cms_* plots, as in compare_oc_t5_t4_md.py
-    cms_pt_bins = np.linspace(config.get("pt_bins_start", 0.5), config.get("pt_bins_end", 2.0), config.get("pt_bins_count", 50))
-    cms_eta_bins = np.linspace(config.get("eta_bins_start", -4), config.get("eta_bins_end", 4), config.get("eta_bins_count", 50))
+    cms_pt_bins, cms_eta_bins = cms_bins(config)
 
     files = sorted(f for pattern in args.input for f in glob.glob(pattern))
     if not files:

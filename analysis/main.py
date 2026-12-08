@@ -1,17 +1,23 @@
 """
 Evaluate a trained model: run inference and DBSCAN clustering on every event of a dataset split, match
 the clusters to sim tracks with LST-style hit matching (hit_matching.py), and plot efficiency, fake rate,
-duplicate rate and purity vs pT and eta, optionally against LST's T5s / track candidates of the same events.
+duplicate rate and purity vs pT and eta, optionally against LST's T5s / T5s + T4s / track candidates of the same events.
+
+With --min-layers 4 5 (several layer cuts) and/or LST objects, cms_<metric>_<pt|eta>.png draws every layer cut and every
+LST series on one plot (analysis/compare_oc_t5_t4.py draw_cms), and summary.json has the integrated rates of each curve.
+--t5-dup-bitmask 0,4 keeps only the T5s whose t5_isDupBitmask is one of these values (in --t5 and --t5t4).
 
 Run from the repo root, e.g.
   apptainer exec --nv -B /ceph /ceph/users/atuna/ml-tracking.sif python3 analysis/main.py \
       --config config_pu200_mask.yaml --output output/lightning_logs/version_N/ --plot-output <dir> --t5
+      [--min-layers 4 5] [--t5t4] [--t5-dup-bitmask 0,4]
 """
 import os
 # Cap the BLAS/OpenMP threads before NumPy is imported: on many-core nodes (256 here) OpenBLAS can hang
 # with its default of one thread per core. Override by setting the variables in the environment.
 for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_var, "8")
+import json
 import re
 from collections import defaultdict
 from glob import glob
@@ -40,6 +46,7 @@ from dataset import PCDataset
 from helpers import load_config
 from hit_matching import select_sims
 from normalization import load_normalization
+from compare_oc_t5_t4 import LAYER_CUT_STYLE, LST_STYLE, draw_cms
 from measures import (calculate_tracking_metrics, run_inference_and_clustering, plot_cluster_size_histogram,
                       plot_layer_span_histogram, plot_layer_span_2d, t3_beta_hit_fraction_hist,
                       plot_beta_vs_hit_fraction, plot_cluster_hit_fraction)
@@ -47,7 +54,10 @@ from measures import (calculate_tracking_metrics, run_inference_and_clustering, 
 # Graph file of entry N of LSTNtuple_<name>.root, as written by transformer-datasets
 GRAPH_FILE = re.compile(r"^(?P<ntuple>.+\.root)\.entry_(?P<entry>\d+)\.pt$")
 DEFAULT_LSTNTUPLE_DIR = "/ceph/users/atuna/CMSSW_20_1_0_pre2/src/ttbar_lstntuple"
-LST_LABELS = {"t5": "LST T5s", "tc": "LST track candidates"}
+LST_LABELS = {"t5": "LST T5s", "t5t4": "LST T5s + T4s", "tc": "LST track candidates"}
+LST_OBJECTS = {"t5": ("t5",), "t5t4": ("t5", "t4"), "tc": ("tc",)}  # object types of each LST series, counted together
+# colour and marker of the model curves of other layer cuts than LAYER_CUT_STYLE's, in order
+MODEL_STYLE_OTHER = [("#5790fc", "^"), ("#964a8b", "<"), ("#9c9ca1", ">")]
 
 
 def lstntuple_events(graph_files, lstntuple_dir):
@@ -61,14 +71,19 @@ def lstntuple_events(graph_files, lstntuple_dir):
     return events
 
 
-def load_lst_objects(events, prefix):
+def load_lst_objects(events, prefix, t5_dup_bitmask=None):
     """
-    LST objects (prefix 't5' or 'tc') and sim tracks of the given (LSTNtuple path, entry) events, in order:
-    one dict of NumPy arrays per event, with pt, eta, pMatched and simIdx of the objects and sim_features
-    (same columns as the graphs' sim_features). pMatched is LST's hit-based match fraction and simIdx its
-    best sim track (set only if pMatched > 0.75).
+    LST objects (series 't5', 't5t4' or 'tc', LST_OBJECTS) and sim tracks of the given (LSTNtuple path, entry) events, in
+    order: one dict of NumPy arrays per event, with pt, eta, pMatched and simIdx of the objects (of all the series' object
+    types together) and sim_features (same columns as the graphs' sim_features). pMatched is LST's hit-based match fraction
+    and simIdx its best sim track (set only if pMatched > 0.75). t5_dup_bitmask: keep only the T5s whose t5_isDupBitmask is
+    one of these values.
     """
-    obj_branches = [f"{prefix}_{v}" for v in ("pt", "eta", "pMatched", "simIdx")]
+    objs = LST_OBJECTS[prefix]
+    values = ("pt", "eta", "pMatched", "simIdx")
+    obj_branches = [f"{o}_{v}" for o in objs for v in values]
+    if t5_dup_bitmask and "t5" in objs:
+        obj_branches.append("t5_isDupBitmask")
     sim_branches = ["sim_pt", "sim_eta", "sim_phi", "sim_q", "sim_vx", "sim_vy", "sim_vz", "sim_vtxperp"]
     by_file = defaultdict(list)
     for i, (path, entry) in enumerate(events):
@@ -79,7 +94,14 @@ def load_lst_objects(events, prefix):
             tree = f["tree"]
             for entry, i in entries:
                 a = tree.arrays(obj_branches + sim_branches, entry_start=entry, entry_stop=entry + 1)
-                ev = {v: np.asarray(a[f"{prefix}_{v}"][0]) for v in ("pt", "eta", "pMatched", "simIdx")}
+                parts = []
+                for o in objs:
+                    part = {v: np.asarray(a[f"{o}_{v}"][0]) for v in values}
+                    if o == "t5" and t5_dup_bitmask:
+                        keep = np.isin(np.asarray(a["t5_isDupBitmask"][0]), t5_dup_bitmask)
+                        part = {v: x[keep] for v, x in part.items()}
+                    parts.append(part)
+                ev = {v: np.concatenate([part[v] for part in parts]) for v in values}
                 ev["sim_features"] = np.stack([np.asarray(a[b][0], dtype=np.float64) for b in sim_branches], axis=1)
                 out[i] = ev
     return out
@@ -191,13 +213,20 @@ def build_model(hparams, config, input_dim):
         "dr_threshold": config.get("dr_threshold", 0.2),
         "max_neighbors": config.get("max_neighbors", 64),
         "normalize_embeddings": config.get("normalize_embeddings", True),
+        # saved since the quality head and local features exist: absent in older checkpoints means off
+        "input_features": "absolute",
+        "quality_classes": 0,
+        "full_precision_input": False,
+        "neighbor_mode": "dr",
+        "track_window": (0.1, 0.05),
+        "track_rank": (0.04, 0.005, 0.015, 0.2),
     }
     kwargs = {}
     for key, from_config in sources.items():
         if key in hparams:
             kwargs[key] = hparams[key]
         else:
-            print(f"  {key} not in checkpoint hparams, using the config's: {from_config}")
+            print(f"  {key} not in checkpoint hparams, using {from_config}")
             kwargs[key] = from_config
     print(f"Model: {kwargs}")
     return TransformerOCModel(input_dim=input_dim, **kwargs)
@@ -264,13 +293,13 @@ def plot_purity_duplicate(pt_bins, eta_bins, metrics_pt, metrics_eta, output_pat
 
 
 def plot_t5_comparison(pt_bins, eta_bins, model_metrics_pt, model_metrics_eta, t5_metrics, output_path, epsilon,
-                       metrics=('efficiency', 'fake_rate', 'duplicate_rate'), prefix='comparison', lst_label='LST T5s'):
+                       metrics=('efficiency', 'fake_rate', 'duplicate_rate'), prefix='comparison', lst_label='LST T5s', min_layers=4):
     """Plot comparison of transformer and LST (T5 or track candidate) efficiency, fake rate, and duplicate rate.
     Only the metrics listed in `metrics` are plotted; files are saved as {prefix}_{metric}_{var}_eps_*.png."""
     pt_centers = (pt_bins[:-1] + pt_bins[1:]) / 2
     eta_centers = (eta_bins[:-1] + eta_bins[1:]) / 2
 
-    layer_cut = r"($\geq$ 4 layers)"
+    layer_cut = rf"($\geq$ {min_layers} layers)"
 
     plots = [
         ('efficiency', 'pt', pt_centers, model_metrics_pt['efficiency'], model_metrics_pt['efficiency_err'],
@@ -312,6 +341,47 @@ def plot_t5_comparison(pt_bins, eta_bins, model_metrics_pt, model_metrics_eta, t
         plt.close()
 
 
+def rate_counts(sums, var):
+    """(numerator, denominator) per metric (draw_cms names) of the model's summed histograms, as main's metrics_pt/eta."""
+    return {"efficiency": (sums[f"efficiency_numerator_{var}"], sums[f"efficiency_denominator_{var}"]),
+            "fake": (sums[f"fake_rate_numerator_{var}"], sums[f"total_tracks_{var}"]),
+            "duplicate": (sums[f"duplicate_rate_numerator_{var}"], sums[f"efficiency_denominator_{var}"])}
+
+
+def lst_rate_counts(totals, var):
+    """(numerator, denominator) per metric of LST objects (calculate_lst_metrics totals)."""
+    return {"efficiency": (totals[f"eff_num_{var}"], totals[f"eff_den_{var}"]),
+            "fake": (totals[f"fake_num_{var}"], totals[f"fake_den_{var}"]),
+            "duplicate": (totals[f"dup_num_{var}"], totals[f"eff_den_{var}"])}
+
+
+def plot_cms_comparison(series, pt_bins, eta_bins, output_path):
+    """
+    cms_<metric>_<pt|eta>.png with every curve of series: (label, colour, marker, {var: {metric: (num, den)}}). The duplicate
+    rate is per selected sim track (as calculate_tracking_metrics), so its x axis is the sim track's.
+    Also writes summary.json, the rates of each curve integrated over the pT bins.
+    """
+    titles = {"efficiency": "Efficiency", "fake": "Fake rate", "duplicate": "Duplicate rate"}
+    sim_xlabels = {"pt": "Simulated track $p_T$ [GeV]", "eta": r"Simulated track $\eta$"}
+    for metric, title in titles.items():
+        for var, bins in (("pt", pt_bins), ("eta", eta_bins)):
+            curves = [(label, colour, marker, bins, *counts[var][metric]) for label, colour, marker, counts in series]
+            draw_cms(curves, metric, var, title, os.path.join(output_path, f"cms_{metric}_{var}.png"),
+                     xlabel=sim_xlabels[var] if metric == "duplicate" else None)
+    summary = {}
+    for label, _, _, counts in series:
+        summary[label] = {}
+        for metric, (num, den) in counts["pt"].items():
+            num, den = float(np.sum(num)), float(np.sum(den))
+            summary[label][metric] = {"rate": num / den if den > 0 else None, "num": num, "den": den}
+    with open(os.path.join(output_path, "summary.json"), "w") as f:
+        json.dump(summary, f, indent=1)
+    print(f"\nIntegrated over the pT bins (duplicate rate per selected sim track), also in {output_path}/summary.json:")
+    for label, rates in summary.items():
+        text = ", ".join(f"{m} {r['rate']:.4f}" if r["rate"] is not None else f"{m} -" for m, r in rates.items())
+        print(f"  {label}: {text}")
+
+
 def main():
     argparser = ArgumentParser()
     argparser.add_argument('--config', type=str, default='./config.yaml', help='Path to the config file (YAML)')
@@ -322,10 +392,18 @@ def main():
                            help="Evaluate on the config's eta/phi patches (as validation: random centers fixed per event) "
                                 "instead of whole events; only sim tracks inside the patch count for the efficiency")
     argparser.add_argument('--epsilon', type=float, default=None, help='DBSCAN epsilon parameter (overrides config)')
+    argparser.add_argument('--beta', type=float, default=None,
+                           help='Beta threshold: only T3s with beta above it are clustered (overrides config beta_threshold)')
     argparser.add_argument('--n-events', type=int, default=-1, help='Number of events to process (-1 for all)')
     argparser.add_argument('--device', type=str, default='cuda:0' if torch.cuda.is_available() else 'cpu', help='Torch device for inference')
     argparser.add_argument('--t5', action='store_true', help='Compare with LST T5s of the same events')
     argparser.add_argument('--tc', action='store_true', help='Compare with LST track candidates of the same events')
+    argparser.add_argument('--t5t4', action='store_true', help='Compare with LST T5s and T4s together, of the same events')
+    argparser.add_argument('--t5-dup-bitmask', type=lambda v: [int(x) for x in v.split(',')], default=None,
+                           help='Keep only the LST T5s whose t5_isDupBitmask is one of these comma-separated values (e.g. 0,4)')
+    argparser.add_argument('--min-layers', type=int, nargs='+', default=None,
+                           help='Layer cut(s) of the clusters (default: config min_layers, else 4); with several, every cut is '
+                                'a curve of the cms_* plots, and the other plots use the first')
     argparser.add_argument('--lstntuple-dir', type=str, default=None,
                            help=f"Directory of the LSTNtuples the graphs were made from (default: config lstntuple_dir, else {DEFAULT_LSTNTUPLE_DIR})")
     args = argparser.parse_args()
@@ -343,7 +421,7 @@ def main():
 
     mask_kwargs = {}
     if args.patch:
-        if args.t5 or args.tc:
+        if args.t5 or args.tc or args.t5t4:
             raise ValueError("--patch evaluates part of each event: it can't be compared with LST's whole-event T5s/TCs")
         mask_kwargs = dict(
             eta_mask_half_width=config.get('eta_mask_half_width'),
@@ -377,8 +455,10 @@ def main():
 
     min_samples = config.get('dbscan_min_samples', 2)
     purity_threshold = config.get('purity_threshold', 0.75)
-    beta_threshold = config.get('beta_threshold', None)
-    min_layers = config.get('min_layers', 4)
+    beta_threshold = args.beta if args.beta is not None else config.get('beta_threshold', None)
+    quality_threshold = config.get('quality_threshold', None)
+    layer_cuts = args.min_layers or [config.get('min_layers', 4)]
+    min_layers = layer_cuts[0]
     epsilon = args.epsilon if args.epsilon is not None else config.get('dbscan_eps', 0.05)
     eta_cut = config.get('eta_cut', (-2.5, 2.5))
 
@@ -391,9 +471,12 @@ def main():
     print(f"Processing {len(data_loader)} events with epsilon = {epsilon}")
     if beta_threshold is not None:
         print(f"Using beta threshold = {beta_threshold} (rejecting T3s with beta < {beta_threshold})")
+    if quality_threshold is not None:
+        print(f"Using quality threshold = {quality_threshold} (rejecting T3s with P(good T3) < {quality_threshold})")
     print(f"Clusters with >= {min_layers} layers are matched to a sim track if > {purity_threshold} of their distinct hits are on it")
 
     sums = defaultdict(float)
+    sums_by_cut = {cut: defaultdict(float) for cut in layer_cuts[1:]}  # the first cut's are in sums
     all_cluster_sizes, all_cluster_data, all_cluster_layer_spans, all_cluster_fracs = [], [], [], []
     beta_frac_counts = None
     timings = []
@@ -404,7 +487,7 @@ def main():
 
         start_time = time.time()
         cluster, beta = run_inference_and_clustering(data, model, device, eps=epsilon, min_samples=min_samples, use_fp16=use_fp16,
-                                                     beta_threshold=beta_threshold, raw_eta_phi=raw_eta_phi)
+                                                     beta_threshold=beta_threshold, raw_eta_phi=raw_eta_phi, quality_threshold=quality_threshold)
         timings.append(time.time() - start_time)
 
         sim_region = None
@@ -417,6 +500,13 @@ def main():
         for key, value in metrics.items():
             if isinstance(value, np.ndarray):
                 sums[key] = sums[key] + value
+        for cut, cut_sums in sums_by_cut.items():
+            cut_metrics = calculate_tracking_metrics(data, cluster.labels_, pt_bins, eta_bins, normalization,
+                                                     purity_threshold=purity_threshold, eta_cut=eta_cut,
+                                                     min_layers=cut, sim_region=sim_region)
+            for key, value in cut_metrics.items():
+                if isinstance(value, np.ndarray):
+                    cut_sums[key] = cut_sums[key] + value
         all_cluster_sizes.extend(metrics['cluster_sizes'])
         all_cluster_data.extend(metrics['cluster_data'])
         all_cluster_layer_spans.extend(metrics['cluster_layer_spans'])
@@ -453,18 +543,33 @@ def main():
         plot_cluster_hit_fraction(all_cluster_fracs, purity_threshold, plot_output, epsilon)
 
     lst_metrics = {}
-    lst_prefixes = [p for p, wanted in (('t5', args.t5), ('tc', args.tc)) if wanted]
+    lst_prefixes = [p for p, wanted in (('t5', args.t5), ('t5t4', args.t5t4), ('tc', args.tc)) if wanted]
+    lst_labels = dict(LST_LABELS)
+    if args.t5_dup_bitmask:
+        bitmask = ", ".join(str(v) for v in args.t5_dup_bitmask)
+        lst_labels.update(t5=f"LST T5s (dup. bitmask {bitmask})", t5t4=f"LST T5s (dup. bitmask {bitmask}) + T4s")
     if lst_prefixes:
         lstntuple_dir = args.lstntuple_dir or config.get('lstntuple_dir', DEFAULT_LSTNTUPLE_DIR)
         events = lstntuple_events(dataset.graph_files[:len(dataset)], lstntuple_dir)
         if purity_threshold < 0.75:
             print("Warning: LST sets simIdx only for pMatched > 0.75, so LST objects use 0.75 for lower purity thresholds")
         for prefix in lst_prefixes:
-            print(f"\nLoading {LST_LABELS[prefix]} of the same {len(events)} events from {lstntuple_dir}")
-            lst_events = load_lst_objects(events, prefix)
+            print(f"\nLoading {lst_labels[prefix]} of the same {len(events)} events from {lstntuple_dir}")
+            lst_events = load_lst_objects(events, prefix, args.t5_dup_bitmask)
             lst_metrics[prefix] = calculate_lst_metrics(lst_events, pt_bins, eta_bins, purity_threshold=purity_threshold, eta_cut=eta_cut)
             plot_t5_comparison(pt_bins, eta_bins, metrics_pt, metrics_eta, lst_metrics[prefix], plot_output, epsilon,
-                               prefix=f'comparison_{prefix}', lst_label=LST_LABELS[prefix])
+                               prefix=f'comparison_{prefix}', lst_label=lst_labels[prefix], min_layers=min_layers)
+
+    if len(layer_cuts) > 1 or lst_metrics:
+        series = []
+        for i, cut in enumerate(layer_cuts):
+            colour, marker = LAYER_CUT_STYLE.get(cut, MODEL_STYLE_OTHER[i % len(MODEL_STYLE_OTHER)])
+            cut_sums = sums if i == 0 else sums_by_cut[cut]
+            series.append((rf"new model, $\geq$ {cut} layers", colour, marker, {v: rate_counts(cut_sums, v) for v in ("pt", "eta")}))
+        for prefix, m in lst_metrics.items():
+            colour, marker = LST_STYLE[prefix]
+            series.append((lst_labels[prefix], colour, marker, {v: lst_rate_counts(m["totals"], v) for v in ("pt", "eta")}))
+        plot_cms_comparison(series, pt_bins, eta_bins, plot_output)
 
     if all_cluster_sizes:
         plot_cluster_size_histogram(all_cluster_sizes, pt_bins, eta_bins, plot_output, epsilon, cluster_data=all_cluster_data)
@@ -502,7 +607,7 @@ def main():
     print(f"  Purity: {ratio('purity_sum_pt', 'purity_count_pt'):.3f}")
     for prefix, m in lst_metrics.items():
         t = m['totals']
-        print(f"\n{LST_LABELS[prefix]} (integrated over the pT bins):")
+        print(f"\n{lst_labels[prefix]} (integrated over the pT bins):")
         print(f"  Efficiency: {np.sum(t['eff_num_pt']) / max(np.sum(t['eff_den_pt']), 1):.3f}")
         print(f"  Fake Rate: {np.sum(t['fake_num_pt']) / max(np.sum(t['fake_den_pt']), 1):.3f}")
         print(f"  Duplicate Rate: {np.sum(t['dup_num_pt']) / max(np.sum(t['eff_den_pt']), 1):.3f}")
