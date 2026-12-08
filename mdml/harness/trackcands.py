@@ -32,6 +32,7 @@ class EventTrackCandidates:
     trackcand_hitIndices has shape (n_trackcands, n_hits_max), padded with NO_HIT; the others (n_trackcands,).
     trackcand_simIdx is the matched sim, < 0 for none, from the track candidate's own source: LST's t5_simIdx for
     T5s, and the sim it was built from for the ground truth.
+    trackcand_nLayers is the number of unique layers the track candidate spans, counted by its builder.
     """
 
     trackcand_hitIndices: np.ndarray
@@ -40,6 +41,7 @@ class EventTrackCandidates:
     trackcand_pt: np.ndarray
     trackcand_eta: np.ndarray
     trackcand_phi: np.ndarray
+    trackcand_nLayers: np.ndarray
 
 
 def trackcands_from_t5s(
@@ -48,7 +50,7 @@ def trackcands_from_t5s(
 ) -> EventTrackCandidates:
     """
     The event's T5s as track candidates: their base hits, sim t5_simIdx, score t5_dnnScore, and t5_pt, t5_eta,
-    t5_phi.
+    t5_phi, and nLayers t5_nLayers, which counts the extension layers too, though their hits are dropped.
 
     By default every T5 is kept. With drop_duplicate_cleaned, T5s removed by LST's T5-T5 duplicate cleaning
     (any of T5_DUPLICATE_CLEANING_BITS set in t5_isDupBitmask) are dropped.
@@ -84,6 +86,7 @@ def trackcands_from_t5s(
         trackcand_pt=ak.to_numpy(event["t5_pt"][is_kept]),
         trackcand_eta=ak.to_numpy(event["t5_eta"][is_kept]),
         trackcand_phi=ak.to_numpy(event["t5_phi"][is_kept]),
+        trackcand_nLayers=ak.to_numpy(event["t5_nLayers"][is_kept]),
     )
 
 
@@ -97,7 +100,8 @@ def trackcands_from_mds_matched_to_sim(
     recover them at a matching fraction below 1. pT, eta and phi are the sim's; score TRUTH_SCORE.
 
     Sims with no such MD, or whose MDs span fewer than min_layers unique layers (md_layer), get no track
-    candidate. Track candidates are in increasing sim index; hits are sorted and padded with NO_HIT.
+    candidate. Track candidates are in increasing sim index; hits are sorted and padded with NO_HIT. nLayers is
+    the number of unique layers of the sim's MDs.
     """
     n_sims = len(event["sim_pt"])
     is_ot = ~ak.to_numpy(event["md_isPLS"])
@@ -138,4 +142,8 @@ def trackcands_from_mds_matched_to_sim(
         trackcand_pt=ak.to_numpy(event["sim_pt"])[kept_sims],
         trackcand_eta=ak.to_numpy(event["sim_eta"])[kept_sims],
         trackcand_phi=ak.to_numpy(event["sim_phi"])[kept_sims],
+        trackcand_nLayers=np.array(
+            [len(layers_of_sim[sim]) for sim in kept_sims],
+            dtype=int,
+        ),
     )

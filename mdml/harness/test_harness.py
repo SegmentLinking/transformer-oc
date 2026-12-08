@@ -161,6 +161,7 @@ EVENT = ak.Record(
         "t5_eta": [0.1, 0.2, 0.3],
         "t5_phi": [-1.0, 0.0, 1.0],
         "t5_isDupBitmask": [0, 4, 1],
+        "t5_nLayers": [5, 6, 5],
     }
 )
 
@@ -177,6 +178,8 @@ def test_trackcands_from_t5s_keeps_every_t5():
     assert trackcands.trackcand_pt.tolist() == [1.5, 2.5, 3.5]
     assert trackcands.trackcand_eta.tolist() == [0.1, 0.2, 0.3]
     assert trackcands.trackcand_phi.tolist() == [-1.0, 0.0, 1.0]
+    # T5 1's extension layer counts, though its hits are dropped
+    assert trackcands.trackcand_nLayers.tolist() == [5, 6, 5]
 
 
 def test_trackcands_from_t5s_drop_duplicate_cleaned():
@@ -194,6 +197,7 @@ def test_trackcands_from_t5s_drop_duplicate_cleaned():
     assert trackcands.trackcand_pt.tolist() == [1.5, 2.5]
     assert trackcands.trackcand_eta.tolist() == [0.1, 0.2]
     assert trackcands.trackcand_phi.tolist() == [-1.0, 0.0]
+    assert trackcands.trackcand_nLayers.tolist() == [5, 6]
 
 
 def test_trackcands_from_t5s_rejects_several_events():
@@ -214,6 +218,7 @@ def test_trackcands_from_t5s_rejects_t5_with_too_few_hits():
             "t5_eta": [0.1, 0.2],
             "t5_phi": [-1.0, 0.0],
             "t5_isDupBitmask": [0, 0],
+            "t5_nLayers": [5, 5],
         }
     )
     with pytest.raises(ValueError):
@@ -253,6 +258,7 @@ def test_trackcands_from_mds_matched_to_sim():
     assert trackcands.trackcand_pt.tolist() == [1.5, 2.5]
     assert trackcands.trackcand_eta.tolist() == [0.1, 0.2]
     assert trackcands.trackcand_phi.tolist() == [-1.0, 0.0]
+    assert trackcands.trackcand_nLayers.tolist() == [2, 1]
 
 
 def test_trackcands_from_mds_matched_to_sim_min_layers():
@@ -263,6 +269,7 @@ def test_trackcands_from_mds_matched_to_sim_min_layers():
     )
     assert trackcands.trackcand_simIdx.tolist() == [0]
     assert trackcands.trackcand_pt.tolist() == [1.5]
+    assert trackcands.trackcand_nLayers.tolist() == [2]
     trackcands = trackcands_from_mds_matched_to_sim(
         event=MD_EVENT,
         min_layers=3,
@@ -270,6 +277,7 @@ def test_trackcands_from_mds_matched_to_sim_min_layers():
     assert trackcands.trackcand_hitIndices.shape == (0, 0)
     assert trackcands.trackcand_simIdx.tolist() == []
     assert trackcands.trackcand_pt.tolist() == []
+    assert trackcands.trackcand_nLayers.tolist() == []
 
 
 # performance.py

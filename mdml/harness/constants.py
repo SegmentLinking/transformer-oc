@@ -29,6 +29,7 @@ T5_COLUMNS = [
     "t5_eta",
     "t5_phi",
     "t5_isDupBitmask",
+    "t5_nLayers",
 ]
 # Everything the harness reads, for every event
 COLUMNS = SIM_COLUMNS + MD_COLUMNS + T5_COLUMNS

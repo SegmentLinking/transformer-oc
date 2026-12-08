@@ -92,6 +92,7 @@ class Performance:
     trackcand_pt: np.ndarray
     trackcand_eta: np.ndarray
     trackcand_phi: np.ndarray
+    trackcand_nLayers: np.ndarray
     trackcand_isFake: np.ndarray
     trackcand_isDuplicate: np.ndarray
 
@@ -304,6 +305,7 @@ def evaluate_event(
         trackcand_pt=trackcands.trackcand_pt,
         trackcand_eta=trackcands.trackcand_eta,
         trackcand_phi=trackcands.trackcand_phi,
+        trackcand_nLayers=trackcands.trackcand_nLayers,
         trackcand_isFake=trackcand_simIdx < 0,
         trackcand_isDuplicate=is_duplicate(
             trackcand_simIdx=trackcand_simIdx,
@@ -322,6 +324,7 @@ def concatenate_performances(perfs: list[Performance]) -> Performance:
         trackcand_pt=cat([pf.trackcand_pt for pf in perfs]),
         trackcand_eta=cat([pf.trackcand_eta for pf in perfs]),
         trackcand_phi=cat([pf.trackcand_phi for pf in perfs]),
+        trackcand_nLayers=cat([pf.trackcand_nLayers for pf in perfs]),
         trackcand_isFake=cat([pf.trackcand_isFake for pf in perfs]),
         trackcand_isDuplicate=cat([pf.trackcand_isDuplicate for pf in perfs]),
     )

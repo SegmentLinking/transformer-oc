@@ -4,7 +4,7 @@ Track candidates built by mdml models from MD clusters, as the harness's EventTr
 
 import numpy as np
 
-from mdml.data import MDsFromOneEvent
+from mdml.data import MD_FEATURES, MDsFromOneEvent
 from mdml.harness.pmatched import matched_sim
 from mdml.harness.trackcands import NO_HIT, EventTrackCandidates
 
@@ -27,11 +27,13 @@ def trackcands_from_mdclusters(
     - trackcand_score: mean of 1 - p(fake) over its MDs
     - trackcand_pt: 1 / |mean predicted q/pT|; trackcand_eta: mean predicted eta;
       trackcand_phi: atan2(mean predicted sin phi, mean predicted cos phi)
+    - trackcand_nLayers: the number of unique layers of its MDs
     """
     md_hitIdx = mds.md_hitIdx.numpy()
     md_inner_simIdxs = mds.md_inner_simIdxs.numpy()
     md_outer_simIdxs = mds.md_outer_simIdxs.numpy()
-    hit_lists, sims, scores, kinematics = [], [], [], []
+    md_layer = mds.md_features[:, MD_FEATURES.index("layer")].numpy().astype(int)
+    hit_lists, sims, scores, kinematics, n_layers = [], [], [], [], []
     for mdcluster in np.unique(md_mdclusterIdx[md_mdclusterIdx >= 0]):
         md_indices = np.flatnonzero(md_mdclusterIdx == mdcluster)
         # Only this MD cluster's hits; a hit shared by two of its MDs is one key, so it is counted once
@@ -49,6 +51,7 @@ def trackcands_from_mdclusters(
         sims.append(matched_sim(hits=hits, hit_sims=hit_sims))
         scores.append(np.mean(1 - md_predProbFake[md_indices]))
         kinematics.append(md_predKinematics[md_indices].mean(axis=0))
+        n_layers.append(len(np.unique(md_layer[md_indices])))
     n_hits_max = max((len(hits) for hits in hit_lists), default=0)
     trackcand_hitIndices = np.full((len(hit_lists), n_hits_max), NO_HIT)
     for trackcand, hits in enumerate(hit_lists):
@@ -61,4 +64,5 @@ def trackcands_from_mdclusters(
         trackcand_pt=1 / np.abs(kinematics[:, 0]),
         trackcand_eta=kinematics[:, 1],
         trackcand_phi=np.arctan2(kinematics[:, 3], kinematics[:, 2]),
+        trackcand_nLayers=np.array(n_layers, dtype=int),
     )

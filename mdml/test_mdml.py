@@ -130,7 +130,9 @@ def test_trackcands_from_mdclusters():
     # MD cluster 0, MDs 0-2: unique hits 10-14, hit 11 shared by MDs 0 and 1. Hits 10-13 have sim 7 (hit 13 also
     # sim 9), hit 14 sim 8: 4 of 5 hits is 80% > 75%, so sim 7.
     # MD cluster 1, MDs 3-5: hits 20-25, each of a different sim, so unmatched. MD 6 is in no MD cluster.
+    # MD cluster 0 spans layers 1 and 2 (MDs 1 and 2 share layer 2); MD cluster 1 spans layers 3-5.
     mds = make_mds(md_simIdx=[UNMATCHED] * 7, sim_rows=[])
+    mds.md_features[:, MD_FEATURES.index("layer")] = torch.tensor([1, 2, 2, 3, 4, 5, 6])
     mds.md_hitIdx = torch.tensor(
         [[10, 11], [11, 12], [13, 14], [20, 21], [22, 23], [24, 25], [30, 31]]
     )
@@ -161,3 +163,4 @@ def test_trackcands_from_mdclusters():
     assert np.allclose(trackcands.trackcand_pt, [2.0, 4.0])
     assert np.allclose(trackcands.trackcand_eta, [1.0, -1.0])
     assert np.allclose(trackcands.trackcand_phi, [math.pi / 2, 0.0])
+    assert trackcands.trackcand_nLayers.tolist() == [2, 3]
