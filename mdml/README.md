@@ -64,6 +64,7 @@ Each is one small module with its own test.
 | 2026-12-05 | SimpleMDNet is removed: MDTransformer replaces it, and keeping both meant two of everything (training, working point, tests). |
 | 2026-12-05 | The harness moved from `transformer-oc/harness/` to `mdml/harness/` (imports `mdml.harness.*`): only MDML uses it, and the T3 ML work has its own harness. |
 | 2026-12-05 | One track-candidate container, `EventTrackCandidates` in `harness/trackcands.py`, replaces the copy `TrackCandidatesFromOneEvent` in `trackcands.py`. The harness owns it because it is the harness's input format. Harness output on the 100 validation events did not change, event by event. |
+| 2026-12-09 | The `.pt` files store each MD's phi instead of cos phi and sin phi, plus `anchorIsInner` (`transformer-datasets` `md_processing.py`, commit `97e7f05`), and `MD_FEATURES` follows: `[layer, rt, phi, z, drt, dphi, dz, eta, qoverpt, anchorIsInner]`. cos phi and sin phi were never network inputs (`MDInputs` only rebuilt `md_phi` from them), and `anchorIsInner` is not an input, so the network sees the same inputs and saved models still load and run. The new files do change qoverpt for ~22% of MDs (by <= 0.012 GeV^-1, matched MD by MD on one event). Files in the old layout are misread silently (the same 10 columns), so they are archived. |
 
 ## Running
 

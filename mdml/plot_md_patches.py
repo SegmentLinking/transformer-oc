@@ -75,10 +75,8 @@ def main() -> None:
 
 def plot_md_eta_phi(md_features: np.ndarray, pdf: PdfPages) -> None:
     n_md = len(md_features)
-    cosphi, sinphi, eta = (md_features[:, MD_FEATURES.index("cosphi")],
-                           md_features[:, MD_FEATURES.index("sinphi")],
-                           md_features[:, MD_FEATURES.index("eta")])
-    phi = np.arctan2(sinphi, cosphi)
+    phi = md_features[:, MD_FEATURES.index("phi")]
+    eta = md_features[:, MD_FEATURES.index("eta")]
     fig, ax = plt.subplots()
     _, _, _, im = ax.hist2d(eta, phi, bins=BINS, cmap=CMAP, cmin=CMIN)
     ax.set_title(f"ttbar PU200 event with N(MD) = {n_md}")

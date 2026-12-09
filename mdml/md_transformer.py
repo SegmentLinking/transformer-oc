@@ -290,10 +290,7 @@ class MDInputs:
                 dim=1,
             ),
             md_eta=md_features[:, MD_FEATURES.index("eta")],
-            md_phi=torch.atan2(
-                md_features[:, MD_FEATURES.index("sinphi")],
-                md_features[:, MD_FEATURES.index("cosphi")],
-            ),
+            md_phi=md_features[:, MD_FEATURES.index("phi")],
             md_layer=md_layer,
             md_simIdx=mds.md_simIdx,
             md_simIsFake=(mds.md_simIdx < 0) | (md_simPt < pt_min),

@@ -11,14 +11,14 @@ import torch
 MD_FEATURES = [
     "layer",
     "rt",
-    "cosphi",
-    "sinphi",
+    "phi",
     "z",
     "drt",
     "dphi",
     "dz",
     "eta",
     "qoverpt",
+    "anchorIsInner",
 ]
 SIM_FEATURES = [
     "sim_pt",

@@ -6,9 +6,6 @@ decisions in `README.md`.
 ## Network inputs
 
 - [ ] Add one-hot encoded inputs for the MD's inner and outer isMacroPixel flags to `MD_FEATURES` (`data.py`).
-- [ ] Consider storing the MD's phi in the `.pt` files (`transformer-datasets` `md_processing.py`) instead of, or
-  besides, cos phi and sin phi (2026-12-03). MDTransformer never uses cos phi and sin phi as inputs: `MDInputs`
-  only turns them back into `md_phi` with `atan2`. Needs regenerating the datasets.
 - [ ] Consider treating eta and phi the same way, absolute or relative to the patch centre (2026-12-03). Now eta
   is absolute in the inputs (also relative, as deta to the centre) and in the targets, while phi is only relative
   in both (`absolute_phi: false`). The reason is phi symmetry of the detector, but no study has compared the two:
@@ -42,6 +39,11 @@ decisions in `README.md`.
 - [ ] Add `MD_PHI_MAX = np.pi` next to `MD_ETA_MAX` in `md_transformer.py`, and use it where `np.pi` sits next to
   `MD_ETA_MAX`: `patch_grid` (`n_phi`) and `predict` (`phi_width`, `md_gridCol`, `phi_centres`). Easier to read
   (2026-12-03). `wrap_phi` keeps `np.pi`.
+- [ ] Scrutinize how the working point is chosen: `eps_quantile` (DBSCAN eps) and `fake_keep` (fake cut)
+  (2026-12-08). On the 200-epoch network, the eps that `eps_quantile: 0.5` picks is ~2.5x too tight in every
+  clustering space (0.59-0.68 efficiency there, ~0.80-0.82 at 2.5x): the main reason the repo's working point
+  gives ~0.63 instead of ~0.81. Options: a fixed eps in the yaml (in sigma units with per-axis scales), or a
+  higher quantile. See `scratch/mdtx/decode/NOTES.md`, "phi0 vs scales".
 
 ## Questions for colleagues
 
@@ -62,6 +64,10 @@ Listed in `harness/CLAUDE.md`, "Open questions for colleagues" (open since 2026-
 
 ## Completed
 
+- [x] Consider storing the MD's phi in the `.pt` files (`transformer-datasets` `md_processing.py`) instead of, or
+  besides, cos phi and sin phi (2026-12-03). MDTransformer never uses cos phi and sin phi as inputs: `MDInputs`
+  only turns them back into `md_phi` with `atan2`. Needs regenerating the datasets. Done 2026-12-09: `md_processing.py`
+  stores phi (and anchorIsInner), and `MD_FEATURES` reads it (see the README's Decisions).
 - [x] Rename SimpleMDNet to MDMLP (2026-11-20). Dropped 2026-12-05: SimpleMDNet is removed.
 - [x] Decide how to de-duplicate `harness/trackcands.py` `EventTrackCandidates` and `mdml/trackcands.py`
   `TrackCandidatesFromOneEvent` (copied on 2026-11-19). Decided 2026-12-05: keep only `EventTrackCandidates`
