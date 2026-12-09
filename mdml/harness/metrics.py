@@ -1,7 +1,8 @@
 """
 Track-level metrics for one event's track candidates, following LST's conventions.
 
-- Denominator: sims with LST's getDenomSimTrkType == 7 (trkCore.cc).
+- Denominator: sims with LST's getDenomSimTrkType == 7 (trkCore.cc), except pT >= 0.9 GeV instead of 1 GeV, the
+  default --pt_cut of LST's lst_plot_performance.py.
 - Efficiency: a denominator sim is found if at least one track candidate is matched to it.
 - Fake: a track candidate matched to no sim (trackcand_simIdx < 0).
 - Duplicate: a track candidate matched to a stored sim that more than one track candidate is matched
@@ -14,7 +15,7 @@ pileup: not a fake, but never a duplicate.
 
 import numpy as np
 
-DENOMINATOR_PT_MIN = 1.0
+DENOMINATOR_PT_MIN = 0.9
 DENOMINATOR_ABS_ETA_MAX = 2.4
 DENOMINATOR_VTXPERP_MAX = 2.5
 DENOMINATOR_VERTEX_ABS_Z_MAX = 30.0

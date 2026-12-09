@@ -97,7 +97,7 @@ def test_matched_sim_needs_strictly_more_than_the_fraction():
 # Sim 0 passes every cut; each of sims 1-7 fails exactly one
 SIMS = {
     "sim_q": np.array([1, 0, -1, 1, 1, 1, 1, 1]),
-    "sim_pt": np.array([2.0, 2.0, 0.9, 2.0, 2.0, 2.0, 2.0, 2.0]),
+    "sim_pt": np.array([2.0, 2.0, 0.8, 2.0, 2.0, 2.0, 2.0, 2.0]),
     "sim_eta": np.array([0.5, 0.5, 0.5, 2.5, 0.5, 0.5, 0.5, 0.5]),
     "sim_vtxperp": np.array([0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0]),
     "sim_vz": np.array([0.0, 0.0, 0.0, 0.0, 0.0, 31.0, 0.0, 0.0]),
@@ -109,7 +109,7 @@ SIMS = {
 def test_is_denominator():
     expected = [True, False, False, False, False, False, False, False]
     assert is_denominator(sims=SIMS).tolist() == expected
-    # Without the pT cut, sim 2 (pT 0.9) joins
+    # Without the pT cut, sim 2 (pT 0.8) joins
     expected = [True, False, True, False, False, False, False, False]
     assert is_denominator(sims=SIMS, pt_min=0.0).tolist() == expected
 
