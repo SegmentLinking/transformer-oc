@@ -7,26 +7,26 @@ This file is the living design note: update it whenever a decision is made or ch
 
 ## Performance references
 
-The current performance measurements on the 700 validation events, for LST's track candidates on the CMSSW_20_1_0_pre6 LSTNtuples (`ttbar/nominal_pre6`), are below. "Cleaned" (the default) drops T5s and T4s removed by LST's duplicate cleaning, but not by cross-cleaning. All numbers in this section use the earlier denominator pT cut of 1 GeV, not 0.9 GeV (see the 2026-12-08 Decisions row), and are to be re-measured:
+The current performance measurements on the 700 validation events, for LST's track candidates on the CMSSW_20_1_0_pre6 LSTNtuples (`ttbar/nominal_pre6`), are below. "Cleaned" (the default) drops T5s and T4s removed by LST's duplicate cleaning, but not by cross-cleaning.:
 
 | Track candidates | Efficiency | Fake rate | Duplicate rate |
 |---|---|---|---|
-| T5s, cleaned (`t5`) | 0.7873 ± 0.0022 | 0.0074 | 0.0401 |
-| T5s + T4s, cleaned (`t5_and_t4`) | 0.7933 ± 0.0022 | 0.0219 | 0.0392 |
-| All T5s (`t5 --keep-duplicate-cleaned`) | 0.7880 ± 0.0022 | 0.0188 | 0.0506 |
-| All T5s + T4s (`t5_and_t4 --keep-duplicate-cleaned`) | 0.7948 ± 0.0022 | 0.0278 | 0.0501 |
+| T5s, cleaned (`t5`) | 0.7790 ± 0.0021 | 0.0074 | 0.0401 |
+| T5s + T4s, cleaned (`t5_and_t4`) | 0.7853 ± 0.0021 | 0.0219 | 0.0392 |
+| All T5s (`t5 --keep-duplicate-cleaned`) | 0.7797 ± 0.0021 | 0.0188 | 0.0506 |
+| All T5s + T4s (`t5_and_t4 --keep-duplicate-cleaned`) | 0.7868 ± 0.0021 | 0.0278 | 0.0501 |
 
-On the earlier LSTNtuples (`ttbar/nominal`), T5s gave 0.7875 ± 0.0022, 0.0079 and 0.0402 cleaned, and 0.7882 ± 0.0022, 0.0188 and 0.0506 all.
+On the earlier LSTNtuples (`ttbar/nominal`), T5s gave 0.7794 ± 0.0021, 0.0079 and 0.0402 cleaned, and 0.7800 ± 0.0021, 0.0188 and 0.0506 all.
 
-The ground truth, MDs matched to sim tracks (earlier LSTNtuples), has no fakes and no duplicates:
+The ground truth, MDs matched to sim tracks, has no fakes and no duplicates (the same on both LSTNtuples):
 
 | Track candidates | Efficiency |
 |---|---|
-| MDs matched to sim tracks (≥1 layer) | 0.9191 ± 0.0015 |
-| MDs matched to sim tracks (≥2 layers) | 0.8983 ± 0.0016 |
-| MDs matched to sim tracks (≥3 layers) | 0.8823 ± 0.0017 |
-| MDs matched to sim tracks (≥4 layers) | 0.8660 ± 0.0018 |
-| MDs matched to sim tracks (≥5 layers) | 0.8429 ± 0.0020 |
+| MDs matched to sim tracks (≥1 layer) | 0.9181 ± 0.0014 |
+| MDs matched to sim tracks (≥2 layers) | 0.8967 ± 0.0016 |
+| MDs matched to sim tracks (≥3 layers) | 0.8805 ± 0.0017 |
+| MDs matched to sim tracks (≥4 layers) | 0.8638 ± 0.0018 |
+| MDs matched to sim tracks (≥5 layers) | 0.8386 ± 0.0019 |
 
 This provides important references for performance we can target with a MD-based ML approach. We should be able to reach 78 percent efficiency, and we probably cannot exceed 92 percent efficiency.
 
@@ -84,4 +84,4 @@ Later: comparison at matched efficiency (tune score thresholds on the training s
 | 2026-11-18 | `events.py` is folded into `performance.py`: its only function, `read_file_list`, was two lines and only `performance.py` calls it. Its tests stay in `test_harness.py`, which now imports `harness.performance` and so also needs `mdml`, `uproot` and `matplotlib`. The file lists hold LSTNtuple file names, not paths, for the reason in the 2026-11-15 manifest row. |
 | 2026-12-05 | The harness moved from `transformer-oc/harness/` to `transformer-oc/mdml/harness/` (imports `mdml.harness.*`, run as `python3 -m mdml.harness.performance`): only MDML uses it, and the T3 ML work has its own harness. `EventTrackCandidates` is the only track-candidate container: `mdml/trackcands.py` builds it directly, and its copy `TrackCandidatesFromOneEvent` is deleted. SimpleMDNet is removed, so `--trackcands` is `t5`, `mds_matched_to_sim` or `md_transformer`. Output on the 100 validation events is unchanged, event by event. |
 | 2026-12-08 | Track candidates removed by LST's duplicate cleaning are dropped by default, for T5s and T4s: bits 1 and 2 of `t5_isDupBitmask` and `t4_isDupBitmask`, from `Kernels.h`. For T5s, bit 1 is shared-hit cleaning within a module and bit 2 embedding cleaning. For T4s both are shared-hit cleaning, removing the lower `t4_displacedScore` (no T4 embedding): bit 1 within a module (≥ 5 of 8 hits), bit 2 across modules (≥ 4 hits). Cross-cleaning (bit 4: T5s against pT5s/pT3s, T4s against T5s, pT5s and pT3s) is not applied. `--keep-duplicate-cleaned` keeps every T5 and T4. `--trackcands t5_and_t4` evaluates T5s and T4s together, as LST's best guess at outer-tracker track candidates. Without T4 cross-cleaning the T4s raise the fake rate: on pre6, cleaned T5s + T4s give 0.0219 against 0.0108 with cross-cleaning (0.7933 vs 0.7903 efficiency), since cleaned T4s alone are 49% fake and those surviving cross-cleaning 25%. To revisit with Jade. The `nominal_pre6` LSTNtuples are CMSSW_20_1_0_pre6 with [SegmentLinking/cmssw#315](https://github.com/SegmentLinking/cmssw/pull/315) (the `md_*_hitIdx` and `md_*_simIdxs` branches) and [#325](https://github.com/SegmentLinking/cmssw/pull/325) applied. #325 gives T4 cross-cleaning its own bit (`|= 4` in `TrackCandidate.h`) and writes `t4_isDupBitmask`; without it, cross-cleaned T4s get `isDup = true` (bit 1, written as `t4_isDup`) and would be dropped as T4-T4 duplicates. T4 columns are read only for `t5_and_t4`, so `t5` still runs on the earlier LSTNtuples. T4 score is `1 - t4_fakeScore`; nLayers is 4. |
-| 2026-12-08 | The efficiency denominator's pT cut is 0.9 GeV (`DENOMINATOR_PT_MIN`), not the 1 GeV of LST's `getDenomSimTrkType == 7`: colleagues say 0.9 GeV is the standard, as the default `--pt_cut` of LST's `lst_plot_performance.py` (CMSSW_20_1_0_pre6). The other type-7 cuts are unchanged. The Performance references above were measured at 1 GeV. |
+| 2026-12-08 | The efficiency denominator's pT cut is 0.9 GeV (`DENOMINATOR_PT_MIN`), not the 1 GeV of LST's `getDenomSimTrkType == 7`: colleagues say 0.9 GeV is the standard, as the default `--pt_cut` of LST's `lst_plot_performance.py` (CMSSW_20_1_0_pre6). The other type-7 cuts are unchanged. Re-measured the Performance references on the same 700 validation events: efficiencies drop by 0.8 points for T5s and 0.1–0.4 points for the ground truth (e.g. cleaned T5s 0.7873 → 0.7790, ground truth ≥1 layer 0.9191 → 0.9181); fake and duplicate rates are unchanged, as they don't use the denominator. `nominal_pre6` is now named `nominal_pre6_old`. |
