@@ -76,3 +76,26 @@ apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m pytest mdml/harness/
 ```
 
 `-B data:/data` binds `transformer-oc/data` to `/data`, where `md_transformer.yaml` expects the `.pt` files and writes its runs, as on NRP.
+
+## Plotting
+
+We enjoy making plots of efficiency, fake rate, and duplicate rate. Their definitions are described in `harness/README.md`. For consistency, we make plots with the following parameters:
+
+### Binning
+
+- pT, low [GeV]: `bins=np.linspace(0.6, 2.0, 36)`, linear axis
+- pT, high [GeV]: `bins=np.logspace(-0.3, 2, 40)`, log axis
+- eta: `bins=np.linspace(-2.5, 2.5, 51)`, linear axis
+- phi: `bins=np.linspace(-3.2, 3.2, 33)`, linear axis
+- vertex r [cm]: `bins=np.linspace(0, 30, 16)`, linear axis
+- n(layers): `bins=np.linspace(1.5, 9.5, 9)`, linear axis
+
+### Style
+
+- LST T5s: black (#000000)
+- LST T5s + T4s: blue (#0000FF)
+- T3 ML: red (#CC0000)
+- MD ML: green (#009900)
+
+Use filled circles. Use shades of a color when plotting variations on a theme. For example, when plotting MD-based tracks which require at least three, four, or five layers present, we can use lighter green (#00CC00), green (#009900), and darker green (#006600).
+
