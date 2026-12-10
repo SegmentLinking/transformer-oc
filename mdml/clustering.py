@@ -10,6 +10,26 @@ from sklearn.cluster import DBSCAN
 NO_MDCLUSTER = -1
 # A track candidate needs at least this many MDs (DBSCAN min_samples)
 MIN_MDS = 3
+SPEED_OF_LIGHT = 0.3  # m/ns
+MAGNETIC_FIELD = 3.8  # T
+M_TO_CM = 100.0
+# a track from the beam line reaches radius rt at:
+# phi0 - asin(HELIX_K * rt * q/pT)  # rt in cm, q/pT in GeV^-1
+HELIX_K = SPEED_OF_LIGHT * MAGNETIC_FIELD / M_TO_CM / 2
+
+
+def helix_phi0(
+    md_phi: np.ndarray,
+    md_rt: np.ndarray,
+    md_qoverpt: np.ndarray,
+) -> np.ndarray:
+    """
+    md_phi0, shape (n_md,): the phi at the beam line of the helix through each MD's position (md_phi, md_rt in cm)
+    with charge over transverse momentum md_qoverpt (GeV^-1, e.g. predicted). Not wrapped into [-pi, pi]. The
+    asin argument is clipped to [-1, 1]: a predicted pT too low for the helix to reach md_rt gives phi0 at the
+    turning point.
+    """
+    return md_phi + np.arcsin(np.clip(HELIX_K * md_rt * md_qoverpt, -1, 1))
 
 
 def find_mdclusters(
