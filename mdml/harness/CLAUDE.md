@@ -21,6 +21,9 @@ Working rules for the evaluation harness. The design note, with what goes in and
   which in the LSTNtuple means LST's own TC container.
 - **Name per-track-candidate arrays like LST branches:** `trackcand_simIdx` after `t5_simIdx`,
   `trackcand_hitIndices` after `t5_hitIndices`.
+- **T4 cross-cleaning.** T4s which are cross-cleaned by T5s or pT5s are dropped, and T4s which are cross-cleaned
+  by pT3s are kept: `t4_isDupBitmask` bit 4 is in `T4_DUPLICATE_CLEANING_BITS`, bit 8 is not
+  ([SegmentLinking/cmssw#325](https://github.com/SegmentLinking/cmssw/pull/325)).
 - **Build piece by piece, bottom-up.** One small module at a time, each with its own `test_<module>.py`
   (pytest; `pytest.raises` for expected errors). Propose the outline (signatures and docstrings) first, then the
   bodies, and wait for review between pieces.

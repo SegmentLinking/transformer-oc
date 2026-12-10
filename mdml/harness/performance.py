@@ -168,7 +168,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--keep-duplicate-cleaned",
         action="store_true",
-        help="t5 and t5_and_t4 only: keep T5s and T4s removed by LST's duplicate cleaning (dropped by default)",
+        help="t5 and t5_and_t4 only: keep T5s and T4s removed by LST's duplicate cleaning, and T4s cross-cleaned "
+        "by T5s or pT5s (dropped by default)",
     )
     parser.add_argument(
         "--min-layers",

@@ -229,32 +229,33 @@ def test_trackcands_from_t5s_rejects_t5_with_too_few_hits():
 
 
 # T4 0: never removed
-# T4 1: cross-cleaned against a T5 (bit 4)
+# T4 1: cross-cleaned by a T5 or pT5 (bit 4)
 # T4 2: removed by T4-T4 duplicate cleaning within its module (bit 1)
 # T4 3: removed by T4-T4 duplicate cleaning across modules (bit 2)
+# T4 4: cross-cleaned by a pT3 (bit 8)
 T4_EVENT = ak.Record(
     {
         **EVENT.tolist(),
-        "t4_simIdx": [6, -999, 7, 8],
-        "t4_fakeScore": [0.25, 0.5, 0.75, 1.0],
-        "t4_pt": [4.5, 5.5, 6.5, 7.5],
-        "t4_eta": [0.4, 0.5, 0.6, 0.7],
-        "t4_phi": [2.0, 2.5, 3.0, -3.0],
-        "t4_isDupBitmask": [0, 4, 1, 2],
+        "t4_simIdx": [6, -999, 7, 8, 9],
+        "t4_fakeScore": [0.25, 0.5, 0.75, 1.0, 0.5],
+        "t4_pt": [4.5, 5.5, 6.5, 7.5, 8.5],
+        "t4_eta": [0.4, 0.5, 0.6, 0.7, 0.8],
+        "t4_phi": [2.0, 2.5, 3.0, -3.0, -2.5],
+        "t4_isDupBitmask": [0, 4, 1, 2, 8],
     }
 )
 
 
 def test_trackcands_from_t4s_drops_duplicate_cleaned_by_default():
-    # T4s 2 (bit 1) and 3 (bit 2) are dropped; T4 1 (bit 4 only) is kept
+    # T4s 1 (bit 4), 2 (bit 1) and 3 (bit 2) are dropped; T4 4 (bit 8 only) is kept
     trackcands = trackcands_from_t4s(event=T4_EVENT)
     assert trackcands.trackcand_hitIndices.tolist() == [[NO_HIT] * N_T4_HITS] * 2
-    assert trackcands.trackcand_simIdx.tolist() == [6, -999]
+    assert trackcands.trackcand_simIdx.tolist() == [6, 9]
     # 1 - t4_fakeScore
     assert trackcands.trackcand_score.tolist() == [0.75, 0.5]
-    assert trackcands.trackcand_pt.tolist() == [4.5, 5.5]
-    assert trackcands.trackcand_eta.tolist() == [0.4, 0.5]
-    assert trackcands.trackcand_phi.tolist() == [2.0, 2.5]
+    assert trackcands.trackcand_pt.tolist() == [4.5, 8.5]
+    assert trackcands.trackcand_eta.tolist() == [0.4, 0.8]
+    assert trackcands.trackcand_phi.tolist() == [2.0, -2.5]
     assert trackcands.trackcand_nLayers.tolist() == [4, 4]
 
 
@@ -263,12 +264,12 @@ def test_trackcands_from_t4s_keeps_every_t4():
         event=T4_EVENT,
         drop_duplicate_cleaned=False,
     )
-    assert trackcands.trackcand_hitIndices.shape == (4, N_T4_HITS)
-    assert trackcands.trackcand_simIdx.tolist() == [6, -999, 7, 8]
+    assert trackcands.trackcand_hitIndices.shape == (5, N_T4_HITS)
+    assert trackcands.trackcand_simIdx.tolist() == [6, -999, 7, 8, 9]
 
 
 def test_trackcands_from_t5s_and_t4s():
-    # T5s 0 and 1, then T4s 0 and 1; T4 rows padded from N_T4_HITS to the T5s' 10 hits
+    # T5s 0 and 1, then T4s 0 and 4; T4 rows padded from N_T4_HITS to the T5s' 10 hits
     trackcands = trackcands_from_t5s_and_t4s(event=T4_EVENT)
     assert trackcands.trackcand_hitIndices.tolist() == [
         list(range(0, 10)),
@@ -276,18 +277,18 @@ def test_trackcands_from_t5s_and_t4s():
         [NO_HIT] * 10,
         [NO_HIT] * 10,
     ]
-    assert trackcands.trackcand_simIdx.tolist() == [3, -999, 6, -999]
+    assert trackcands.trackcand_simIdx.tolist() == [3, -999, 6, 9]
     assert trackcands.trackcand_score.tolist() == [0.9, 0.8, 0.75, 0.5]
-    assert trackcands.trackcand_pt.tolist() == [1.5, 2.5, 4.5, 5.5]
-    assert trackcands.trackcand_eta.tolist() == [0.1, 0.2, 0.4, 0.5]
-    assert trackcands.trackcand_phi.tolist() == [-1.0, 0.0, 2.0, 2.5]
+    assert trackcands.trackcand_pt.tolist() == [1.5, 2.5, 4.5, 8.5]
+    assert trackcands.trackcand_eta.tolist() == [0.1, 0.2, 0.4, 0.8]
+    assert trackcands.trackcand_phi.tolist() == [-1.0, 0.0, 2.0, -2.5]
     assert trackcands.trackcand_nLayers.tolist() == [5, 6, 4, 4]
-    # Without cleaning: 3 T5s and 4 T4s
+    # Without cleaning: 3 T5s and 5 T4s
     trackcands = trackcands_from_t5s_and_t4s(
         event=T4_EVENT,
         drop_duplicate_cleaned=False,
     )
-    assert trackcands.trackcand_simIdx.tolist() == [3, -999, 5, 6, -999, 7, 8]
+    assert trackcands.trackcand_simIdx.tolist() == [3, -999, 5, 6, -999, 7, 8, 9]
 
 
 # Three stored sims (0, 1, 2); sim 7 is pileup (index >= 3)

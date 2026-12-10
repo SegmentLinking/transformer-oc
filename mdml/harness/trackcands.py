@@ -19,12 +19,13 @@ N_T5_BASE_HITS = 10
 # bit 1 from n-matching cleaning (shared hits), bit 2 from embedding cleaning. Bit 4 (cross-cleaning against
 # pT5/pT3) is not included.
 T5_DUPLICATE_CLEANING_BITS = 1 | 2
-# t4_isDupBitmask bits set when LST's T4-T4 duplicate cleaning removes a T4 (Kernels.h, rmQuadrupletFromMemory).
-# Both compare shared hits (no embedding), between T4s within |deta|, |dphi| <= 0.1, and remove the lower
-# displacedScore: bit 1 within one inner module, >= 5 of 8 hits (RemoveDupQuadrupletsAfterBuild); bit 2 across
-# modules, >= 4 hits (RemoveDupQuadrupletsBeforeTC). Bit 4 (cross-cleaning against T5s, pT5s and pT3s,
-# TrackCandidate.h CrossCleanT4) is not included.
-T4_DUPLICATE_CLEANING_BITS = 1 | 2
+# t4_isDupBitmask bits set when LST removes a T4. Bits 1 and 2 are T4-T4 duplicate cleaning (Kernels.h,
+# rmQuadrupletFromMemory): both compare shared hits (no embedding), between T4s within |deta|, |dphi| <= 0.1, and
+# remove the lower displacedScore: bit 1 within one inner module, >= 5 of 8 hits (RemoveDupQuadrupletsAfterBuild);
+# bit 2 across modules, >= 4 hits (RemoveDupQuadrupletsBeforeTC). Bits 4 and 8 are cross-cleaning against track
+# candidates (TrackCandidate.h, CrossCleanT4): bit 4 against T5s and pT5s, bit 8 against pT3s. Bit 8 is not
+# included: T4s cross-cleaned only by pT3s are kept.
+T4_DUPLICATE_CLEANING_BITS = 1 | 2 | 4
 # A T4 spans 4 layers with 2 hits each (Params_T4 in Common.h). The LSTNtuple stores no T4 hits, so every T4 track
 # candidate's hits are N_T4_HITS NO_HIT slots.
 N_T4_LAYERS = 4
@@ -111,9 +112,9 @@ def trackcands_from_t4s(
     t5_dnnScore), t4_pt, t4_eta, t4_phi, and nLayers N_T4_LAYERS. The LSTNtuple stores no T4 hits, so every hit
     is NO_HIT: the metrics don't need hits, since sims come from t4_simIdx.
 
-    By default, T4s removed by LST's T4-T4 duplicate cleaning (any of T4_DUPLICATE_CLEANING_BITS set in
-    t4_isDupBitmask) are dropped; T4s removed only by cross-cleaning are kept. With drop_duplicate_cleaned=False,
-    every T4 is kept.
+    By default, T4s removed by LST's T4-T4 duplicate cleaning or cross-cleaned by T5s or pT5s (any of
+    T4_DUPLICATE_CLEANING_BITS set in t4_isDupBitmask) are dropped; T4s cross-cleaned only by pT3s are kept. With
+    drop_duplicate_cleaned=False, every T4 is kept.
     """
     dup_bitmask = ak.to_numpy(event["t4_isDupBitmask"])
     is_kept = np.ones(len(dup_bitmask), dtype=bool)
