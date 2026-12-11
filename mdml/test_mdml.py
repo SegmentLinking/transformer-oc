@@ -11,7 +11,7 @@ import os
 import numpy as np
 import torch
 
-from mdml.clustering import NO_MDCLUSTER, find_mdclusters
+from mdml.clustering import HELIX_K, NO_MDCLUSTER, find_mdclusters, helix_phi0
 from mdml.data import (
     MD_FEATURES,
     SIM_FEATURES,
@@ -121,6 +121,23 @@ def test_find_mdclusters():
         eps=0.1,
     )
     assert md_mdclusterIdx.tolist() == [0, 0, 0, 1, 1, 1, NO_MDCLUSTER, NO_MDCLUSTER]
+
+
+def test_helix_phi0():
+    # MDs 0-2: one helix (phi0 = 0.3, q/pT = 0.5 GeV^-1) at three radii. MD 3: q/pT = 0 (straight line).
+    # MD 4: pT too low to reach rt = 100 cm (asin argument 1.14), clipped to the turning point.
+    phi0 = 0.3
+    md_rt = np.array([30.0, 60.0, 100.0, 50.0, 100.0])
+    md_qoverpt = np.array([0.5, 0.5, 0.5, 0.0, 2.0])
+    md_phi = phi0 - np.arcsin(np.clip(HELIX_K * md_rt * md_qoverpt, -1, 1))
+    md_phi0 = helix_phi0(
+        md_phi=md_phi,
+        md_rt=md_rt,
+        md_qoverpt=md_qoverpt,
+    )
+    assert np.allclose(md_phi0, phi0)
+    assert md_phi0[3] == md_phi[3]
+    assert md_phi0[4] == md_phi[4] + math.pi / 2
 
 
 # trackcands.py

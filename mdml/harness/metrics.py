@@ -27,18 +27,20 @@ DENOMINATOR_SIM_EVENT = 0
 def is_denominator(
     sims: dict[str, np.ndarray],
     pt_min: float = DENOMINATOR_PT_MIN,
+    vtxperp_max: float = DENOMINATOR_VTXPERP_MAX,
 ) -> np.ndarray:
     """
     True for sims in LST's efficiency denominator, shape (n_sims,).
 
-    Charged, pT >= pt_min, |eta| <= 2.4, production vertex rt <= 2.5 cm and |z| <= 30 cm, and hard scatter of the
-    current bunch crossing (always true in a nominal-mode ntuple). Efficiency vs pT passes pt_min=0.
+    Charged, pT >= pt_min, |eta| <= 2.4, production vertex rt <= vtxperp_max (2.5 cm) and |z| <= 30 cm, and hard
+    scatter of the current bunch crossing (always true in a nominal-mode ntuple). Efficiency vs pT passes pt_min=0,
+    and efficiency vs vertex rt vtxperp_max=np.inf.
     """
     return (
         (sims["sim_q"] != 0)
         & (sims["sim_pt"] >= pt_min)
         & (np.abs(sims["sim_eta"]) <= DENOMINATOR_ABS_ETA_MAX)
-        & (sims["sim_vtxperp"] <= DENOMINATOR_VTXPERP_MAX)
+        & (sims["sim_vtxperp"] <= vtxperp_max)
         & (np.abs(sims["sim_vz"]) <= DENOMINATOR_VERTEX_ABS_Z_MAX)
         & (sims["sim_bunchCrossing"] == DENOMINATOR_BUNCH_CROSSING)
         & (sims["sim_event"] == DENOMINATOR_SIM_EVENT)

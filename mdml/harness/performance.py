@@ -34,11 +34,13 @@ import uproot
 from mdml.harness.constants import COLUMNS, SIM_COLUMNS, T4_COLUMNS
 from mdml.harness.metrics import (
     DENOMINATOR_PT_MIN,
+    DENOMINATOR_VTXPERP_MAX,
     is_denominator,
     is_duplicate,
     n_trackcands_per_sim,
 )
 from mdml.harness.trackcands import (
+    EventTrackCandidates,
     trackcands_from_mds_matched_to_sim,
     trackcands_from_t5s,
     trackcands_from_t5s_and_t4s,
@@ -89,6 +91,7 @@ class Performance:
     sim_pt: np.ndarray
     sim_eta: np.ndarray
     sim_phi: np.ndarray
+    sim_vtxperp: np.ndarray
     sim_isFound: np.ndarray
     trackcand_pt: np.ndarray
     trackcand_eta: np.ndarray
@@ -274,9 +277,32 @@ def evaluate_event(
     pt_path: str,
 ) -> Performance:
     """
-    One event: build track candidates, each with its sim from its source, and flag found sims, fakes and
-    duplicates. pt_path is the event's .pt file, read by MDTransformer only.
+    One event: build track candidates, each with its sim from its source (trackcands_of_event), and flag found
+    sims, fakes and duplicates (perf_of_event). pt_path is the event's .pt file, read by MDTransformer only.
     """
+    trackcands = trackcands_of_event(
+        event=event,
+        trackcand_source=trackcand_source,
+        drop_duplicate_cleaned=drop_duplicate_cleaned,
+        min_layers=min_layers,
+        md_transformer=md_transformer,
+        pt_path=pt_path,
+    )
+    return perf_of_event(
+        event=event,
+        trackcands=trackcands,
+    )
+
+
+def trackcands_of_event(
+    event: ak.Record,
+    trackcand_source: str,
+    drop_duplicate_cleaned: bool,
+    min_layers: int,
+    md_transformer: MDTransformerNet | None,
+    pt_path: str,
+) -> EventTrackCandidates:
+    """One event's track candidates from trackcand_source, each with its sim from its source."""
     if trackcand_source == "t5":
         trackcands = trackcands_from_t5s(
             event=event,
@@ -295,7 +321,19 @@ def evaluate_event(
     else:
         only_event = 0
         trackcands = md_transformer.trackcands(paths=[pt_path])[only_event]
+    return trackcands
 
+
+def perf_of_event(
+    event: ak.Record,
+    trackcands: EventTrackCandidates,
+    vtxperp_max: float = DENOMINATOR_VTXPERP_MAX,
+) -> Performance:
+    """
+    One event's Performance: flag found sims, fakes and duplicates of trackcands. The sims kept are the
+    denominator without its pT cut (so efficiency vs pT shows the turn-on), and with vtxperp_max (np.inf: without
+    the vtxperp cut, for efficiency vs vertex rt).
+    """
     # Match track candidates to sim tracks
     trackcand_simIdx = trackcands.trackcand_simIdx
     sims = {column: ak.to_numpy(event[column]) for column in SIM_COLUMNS}
@@ -304,13 +342,17 @@ def evaluate_event(
         n_sims=len(sims["sim_pt"]),
     )
 
-    # Without the pT cut, so efficiency vs pT shows the turn-on
-    sim_denom = is_denominator(sims=sims, pt_min=0.0)
+    sim_denom = is_denominator(
+        sims=sims,
+        pt_min=0.0,
+        vtxperp_max=vtxperp_max,
+    )
 
     return Performance(
         sim_pt=sims["sim_pt"][sim_denom],
         sim_eta=sims["sim_eta"][sim_denom],
         sim_phi=sims["sim_phi"][sim_denom],
+        sim_vtxperp=sims["sim_vtxperp"][sim_denom],
         sim_isFound=(n_trackcands_of_sim > 0)[sim_denom],
         trackcand_pt=trackcands.trackcand_pt,
         trackcand_eta=trackcands.trackcand_eta,
@@ -330,6 +372,7 @@ def concatenate_performances(perfs: list[Performance]) -> Performance:
         sim_pt=cat([pf.sim_pt for pf in perfs]),
         sim_eta=cat([pf.sim_eta for pf in perfs]),
         sim_phi=cat([pf.sim_phi for pf in perfs]),
+        sim_vtxperp=cat([pf.sim_vtxperp for pf in perfs]),
         sim_isFound=cat([pf.sim_isFound for pf in perfs]),
         trackcand_pt=cat([pf.trackcand_pt for pf in perfs]),
         trackcand_eta=cat([pf.trackcand_eta for pf in perfs]),

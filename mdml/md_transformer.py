@@ -16,6 +16,8 @@ production vertex (sim_vz, sim_vtxperp; trained only if sim_vz_weight, sim_vtxpe
   grid patch gets its margin and goes through the network.
 - Decoding: MDs with p(fake) >= fake_cut are dropped, DBSCAN (min_samples=MIN_MDS) clusters the rest with radius
   eps in cluster_space (the predicted SIM_KINEMATICS, or the embedding), and each cluster is a track candidate.
+  In the kinematics, phi can be the helix phi0 instead (cluster_phi), and each axis can be divided by a scale
+  (cluster_scales); see MDTransformerNet.cluster_coordinates.
   The embedding is only trained within a patch, so clustering it over the whole event is questionable.
 
 MDTransformerNet owns the network and the working point (fake_cut, eps). MDTransformerLightningModule trains the
@@ -42,7 +44,7 @@ import yaml
 from sklearn.neighbors import NearestNeighbors
 from torch import nn
 
-from mdml.clustering import MIN_MDS, find_mdclusters
+from mdml.clustering import MIN_MDS, find_mdclusters, helix_phi0
 from mdml.data import (
     MD_FEATURES,
     SIM_FEATURES,
@@ -53,6 +55,8 @@ from mdml.data import (
 from mdml.harness.trackcands import EventTrackCandidates
 from mdml.trackcands import trackcands_from_mdclusters
 
+# Decoding settings added to the config after the first saved models: their values for those models
+CLUSTER_DEFAULTS = {"cluster_phi": "regressed", "cluster_scales": None}
 # LST outer-tracker layers 1-6 (barrel) and 7-11 (endcap), one-hot encoded
 FIRST_LAYER = 1
 N_LAYERS = 11
@@ -109,8 +113,16 @@ def main() -> None:
     algo = MDTransformerNet(config=config, windows=windows)
     algo.train(train_paths=train_paths, val_paths=val_paths)
     # The working point is chosen on validation events, never on training events
-    algo.choose_fake_cut(paths=val_paths)
-    algo.choose_eps(paths=val_paths)
+    val_mds_per_event = [read_event(path=path) for path in val_paths]
+    val_preds_per_event = algo.predict_events(mds_per_event=val_mds_per_event)
+    algo.choose_fake_cut(
+        mds_per_event=val_mds_per_event,
+        preds_per_event=val_preds_per_event,
+    )
+    algo.choose_eps(
+        mds_per_event=val_mds_per_event,
+        preds_per_event=val_preds_per_event,
+    )
     algo.save(path=os.path.join(config["run_dir"], "md_transformer.pt"))
     log_md_quality(algo=algo, paths=val_paths)
 
@@ -489,6 +501,8 @@ class MDPredictions:
     # (n_md, 2): sim_vz, sim_vtxperp in cm, back from the regressed asinh and log1p
     md_predVertex: np.ndarray
     md_predEmbedding: np.ndarray  # (n_md, embed_dim)
+    # (n_md,): phi at the beam line of the helix through the MD's position with the predicted q/pT (helix_phi0)
+    md_predPhi0: np.ndarray
 
 
 class MDTransformerNet:
@@ -600,24 +614,42 @@ class MDTransformerNet:
                     dim=1,
                 )
                 md_predEmbedding[md_idx] = embeddings[idx, :n_pat][is_in_cell].cpu()
+        md_predPhi0 = helix_phi0(
+            md_phi=mds.md_features[:, MD_FEATURES.index("phi")].numpy(),
+            md_rt=mds.md_features[:, MD_FEATURES.index("rt")].numpy(),
+            md_qoverpt=md_predKinematics[:, 0].numpy(),
+        )
         return MDPredictions(
             md_predProbFake=md_predProbFake.numpy(),
             md_predKinematics=md_predKinematics.numpy(),
             md_predVertex=md_predVertex.numpy(),
             md_predEmbedding=md_predEmbedding.numpy(),
+            md_predPhi0=md_predPhi0,
         )
 
-    def choose_fake_cut(self, paths: list[str]) -> None:
-        """Set self.fake_cut to quantile fake_keep of the real MDs' p(fake). Logs a [fake_cut] line."""
-        real_probs = []
+    def predict_events(self, mds_per_event: list[MDsFromOneEvent]) -> list[MDPredictions]:
+        """The MDPredictions of each event, in the same order. Logs a [predict] line per event."""
+        preds_per_event = []
         start = time.time()
-        for idx, path in enumerate(paths):
+        for idx, mds in enumerate(mds_per_event):
             print_and_log(
-                line=f"[fake_cut] event={idx + 1} n_events={len(paths)} seconds={time.time() - start:.0f}",
+                line=f"[predict] event={idx + 1} n_events={len(mds_per_event)} seconds={time.time() - start:.0f}",
                 config=self.config,
             )
-            mds = read_event(path=path)
-            pred = self.predict(mds=mds)
+            preds_per_event.append(self.predict(mds=mds))
+        return preds_per_event
+
+    def choose_fake_cut(
+        self,
+        mds_per_event: list[MDsFromOneEvent],
+        preds_per_event: list[MDPredictions],
+    ) -> None:
+        """
+        Set self.fake_cut to quantile fake_keep of the real MDs' p(fake), over the events (entry i of both lists
+        is event i). Logs a [fake_cut] line.
+        """
+        real_probs = []
+        for mds, pred in zip(mds_per_event, preds_per_event):
             mdi = MDInputs.from_mds(mds=mds, pt_min=self.config["pt_min"])
             real_probs.append(pred.md_predProbFake[~mdi.md_simIsFake.numpy()])
         real_probs = np.concatenate(real_probs)
@@ -625,27 +657,24 @@ class MDTransformerNet:
         print_and_log(
             line=(
                 f"[fake_cut] fake_cut={self.fake_cut:.4f} fake_keep={self.config['fake_keep']} "
-                f"n_events={len(paths)} n_real_mds={len(real_probs)}"
+                f"n_events={len(preds_per_event)} n_real_mds={len(real_probs)}"
             ),
             config=self.config,
         )
 
-    def choose_eps(self, paths: list[str]) -> None:
+    def choose_eps(
+        self,
+        mds_per_event: list[MDsFromOneEvent],
+        preds_per_event: list[MDPredictions],
+    ) -> None:
         """
-        Set self.eps to quantile eps_quantile, over the kept real MDs, of the cluster_space distance to the
-        (MIN_MDS - 1)-th nearest other kept real MD of the same sim. DBSCAN counts an MD among its own MIN_MDS,
-        so at this eps that fraction of the kept real MDs could be core points from their own sim alone. Logs an
-        [eps] line.
+        Set self.eps to quantile eps_quantile, over the kept real MDs of the events (entry i of both lists is
+        event i), of the cluster_space distance to the (MIN_MDS - 1)-th nearest other kept real MD of the same
+        sim. DBSCAN counts an MD among its own MIN_MDS, so at this eps that fraction of the kept real MDs could be
+        core points from their own sim alone. Logs an [eps] line.
         """
         distances = []
-        start = time.time()
-        for idx, path in enumerate(paths):
-            print_and_log(
-                line=f"[eps] event={idx + 1} n_events={len(paths)} seconds={time.time() - start:.0f}",
-                config=self.config,
-            )
-            mds = read_event(path=path)
-            pred = self.predict(mds=mds)
+        for mds, pred in zip(mds_per_event, preds_per_event):
             md_coordinates = self.cluster_coordinates(pred=pred)
             mdi = MDInputs.from_mds(mds=mds, pt_min=self.config["pt_min"])
             md_isKeptReal = (
@@ -671,7 +700,8 @@ class MDTransformerNet:
         print_and_log(
             line=(
                 f"[eps] eps={self.eps:.4f} eps_quantile={self.config['eps_quantile']} "
-                f"cluster_space={self.config['cluster_space']} n_events={len(paths)} "
+                f"cluster_space={self.config['cluster_space']} cluster_phi={self.config['cluster_phi']} "
+                f"n_events={len(preds_per_event)} "
                 f"n_kept_real_mds={len(distances)} n_in_sims_with_too_few={n_too_few}"
             ),
             config=self.config,
@@ -685,27 +715,49 @@ class MDTransformerNet:
         event_trackcands = []
         for path in paths:
             mds = read_event(path=path)
-            pred = self.predict(mds=mds)
-            md_mdclusterIdx = find_mdclusters(
-                md_coordinates=self.cluster_coordinates(pred=pred),
-                md_isKept=pred.md_predProbFake < self.fake_cut,
-                eps=self.eps,
-            )
             event_trackcands.append(
-                trackcands_from_mdclusters(
+                self.trackcands_of_event(
                     mds=mds,
-                    md_mdclusterIdx=md_mdclusterIdx,
-                    md_predProbFake=pred.md_predProbFake,
-                    md_predKinematics=pred.md_predKinematics,
+                    pred=self.predict(mds=mds),
                 )
             )
         return event_trackcands
 
+    def trackcands_of_event(self, mds: MDsFromOneEvent, pred: MDPredictions) -> EventTrackCandidates:
+        """
+        One event's track candidates from its MDs and their predictions: fake cut, DBSCAN in cluster_space, one
+        per MD cluster.
+        """
+        md_mdclusterIdx = find_mdclusters(
+            md_coordinates=self.cluster_coordinates(pred=pred),
+            md_isKept=pred.md_predProbFake < self.fake_cut,
+            eps=self.eps,
+        )
+        return trackcands_from_mdclusters(
+            mds=mds,
+            md_mdclusterIdx=md_mdclusterIdx,
+            md_predProbFake=pred.md_predProbFake,
+            md_predKinematics=pred.md_predKinematics,
+        )
+
     def cluster_coordinates(self, pred: MDPredictions) -> np.ndarray:
-        """The per-MD coordinates DBSCAN clusters, chosen by cluster_space: kinematics or embedding."""
-        if self.config["cluster_space"] == "kinematics":
-            return pred.md_predKinematics
-        return pred.md_predEmbedding
+        """
+        The per-MD coordinates DBSCAN clusters, chosen by cluster_space. embedding: the predicted embedding.
+        kinematics: the predicted (q/pT, eta, cos phi, sin phi), where phi is the predicted phi (cluster_phi:
+        regressed) or md_predPhi0 (cluster_phi: phi0). With cluster_scales, q/pT, eta, and cos phi and sin phi
+        are divided by their scale (qoverpt, eta, phi), so eps is in units of the scales; without (null), they
+        are unscaled.
+        """
+        if self.config["cluster_space"] == "embedding":
+            return pred.md_predEmbedding
+        md_qoverpt, md_eta, md_cosphi, md_sinphi = pred.md_predKinematics.T
+        if self.config["cluster_phi"] == "phi0":
+            md_cosphi, md_sinphi = np.cos(pred.md_predPhi0), np.sin(pred.md_predPhi0)
+        md_coordinates = np.stack([md_qoverpt, md_eta, md_cosphi, md_sinphi], axis=1)
+        scales = self.config["cluster_scales"]
+        if scales is not None:
+            md_coordinates /= np.array([scales["qoverpt"], scales["eta"], scales["phi"], scales["phi"]])
+        return md_coordinates
 
     def save(self, path: str) -> None:
         """The config, the network's state_dict (windows included), fake_cut and eps, as one dict."""
@@ -723,7 +775,8 @@ class MDTransformerNet:
     def load(cls, path: str, device: str = "cuda") -> "MDTransformerNet":
         """The algorithm saved at path, on device (which replaces the saved config's device)."""
         saved = torch.load(path, map_location=device, weights_only=True)
-        config = dict(saved["config"], device=device)
+        # Configs saved before cluster_phi and cluster_scales existed decode as they did then
+        config = {**CLUSTER_DEFAULTS, **saved["config"], "device": device}
         # Placeholder windows: load_state_dict overwrites them with the saved ones
         windows = LayerPairWindows(
             eta=torch.zeros(N_LAYERS, N_LAYERS),

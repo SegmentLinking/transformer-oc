@@ -44,6 +44,9 @@ decisions in `README.md`.
   clustering space (0.59-0.68 efficiency there, ~0.80-0.82 at 2.5x): the main reason the repo's working point
   gives ~0.63 instead of ~0.81. Options: a fixed eps in the yaml (in sigma units with per-axis scales), or a
   higher quantile. See `scratch/mdtx/decode/NOTES.md`, "phi0 vs scales".
+- [ ] Remove the `CLUSTER_DEFAULTS` backwards compatibility in `md_transformer.py` (`MDTransformerNet.load`) once we
+  are happy with the next wave of models (2026-12-09). It lets models saved before `cluster_phi` and
+  `cluster_scales` existed load and decode as before.
 
 ## Questions for colleagues
 

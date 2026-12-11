@@ -112,6 +112,9 @@ def test_is_denominator():
     # Without the pT cut, sim 2 (pT 0.8) joins
     expected = [True, False, True, False, False, False, False, False]
     assert is_denominator(sims=SIMS, pt_min=0.0).tolist() == expected
+    # Without the vtxperp cut, sim 4 (vtxperp 3 cm) joins
+    expected = [True, False, False, False, True, False, False, False]
+    assert is_denominator(sims=SIMS, vtxperp_max=np.inf).tolist() == expected
 
 
 def test_n_trackcands_per_sim():
