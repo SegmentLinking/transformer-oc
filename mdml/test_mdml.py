@@ -25,14 +25,13 @@ from mdml.data import (
     SIM_FEATURES,
     MDsFromOneEvent,
     event_paths,
-    read_event,
 )
 from mdml.trackcands import trackcands_from_mdclusters
 
 # data.py
 
 
-def test_read_event(tmp_path):
+def test_mds_from_one_event_load(tmp_path):
     # Two MDs, as md_processing.py writes them
     path = os.path.join(tmp_path, "a.root.entry_0.pt")
     torch.save(
@@ -48,7 +47,7 @@ def test_read_event(tmp_path):
         },
         path,
     )
-    event = read_event(path=path)
+    event = MDsFromOneEvent.load(path=path)
     assert event.md_simIdx.tolist() == [4, -999]
     assert event.md_hitIdx.tolist() == [[10, 11], [12, 13]]
     assert event.md_inner_simIdxs.tolist() == [[4], [-999]]

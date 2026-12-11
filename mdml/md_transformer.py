@@ -49,7 +49,6 @@ from mdml.data import (
     SIM_FEATURES,
     MDsFromOneEvent,
     event_paths,
-    read_event,
 )
 from mdml.harness.trackcands import EventTrackCandidates
 from mdml.trackcands import trackcands_from_mdclusters
@@ -112,7 +111,7 @@ def main() -> None:
     algo = MDTransformerNet(config=config, windows=windows)
     algo.train(train_paths=train_paths, val_paths=val_paths)
     # The working point is chosen on validation events, never on training events
-    val_mds_per_event = [read_event(path=path) for path in val_paths]
+    val_mds_per_event = [MDsFromOneEvent.load(path=path) for path in val_paths]
     val_preds_per_event = algo.predict_events(mds_per_event=val_mds_per_event)
     algo.choose_fake_cut(
         mds_per_event=val_mds_per_event,
@@ -175,7 +174,7 @@ class LayerPairWindows:
                 line=f"[windows] event={idx + 1} n_events={len(paths)} seconds={time.time() - start:.0f}",
                 config=config,
             )
-            mdi = MDInputs.from_mds(mds=read_event(path=path), pt_min=config["pt_min"])
+            mdi = MDInputs.from_mds(mds=MDsFromOneEvent.load(path=path), pt_min=config["pt_min"])
             md_isReal = ~mdi.md_simIsFake
             for sim in mdi.md_simIdx[md_isReal].unique().tolist():
                 md_idx = torch.nonzero(md_isReal & (mdi.md_simIdx == sim)).squeeze(1)
@@ -448,7 +447,7 @@ class PatchDataset(torch.utils.data.Dataset):
 
     def __getitem__(self, item: int) -> list[Patch]:
         mdi = MDInputs.from_mds(
-            mds=read_event(path=self.paths[item]),
+            mds=MDsFromOneEvent.load(path=self.paths[item]),
             pt_min=self.config["pt_min"],
         )
         generator = None if self.train else torch.Generator().manual_seed(item)
@@ -707,7 +706,7 @@ class MDTransformerNet:
         """
         event_trackcands = []
         for path in paths:
-            mds = read_event(path=path)
+            mds = MDsFromOneEvent.load(path=path)
             event_trackcands.append(
                 self.trackcands_of_event(
                     mds=mds,
@@ -1241,7 +1240,7 @@ def log_md_quality(algo: MDTransformerNet, paths: list[str]) -> None:
             line=f"[md_quality] event={idx + 1} n_events={len(paths)} seconds={time.time() - start:.0f}",
             config=algo.config,
         )
-        mds = read_event(path=path)
+        mds = MDsFromOneEvent.load(path=path)
         pred = algo.predict(mds=mds)
         mdi = MDInputs.from_mds(mds=mds, pt_min=algo.config["pt_min"])
         probs.append(pred.md_predProbFake)

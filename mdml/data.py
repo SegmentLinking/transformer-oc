@@ -47,20 +47,20 @@ class MDsFromOneEvent:
     lstntuple_file: str
     lstntuple_entry: int
 
-
-def read_event(path: str) -> MDsFromOneEvent:
-    """The event in the .pt file at path."""
-    data = torch.load(path, weights_only=True)
-    return MDsFromOneEvent(
-        md_features=data["md_features"],
-        md_simIdx=data["md_simIdx"],
-        md_simFeatures=data["md_simFeatures"],
-        md_hitIdx=data["md_hitIdx"],
-        md_inner_simIdxs=data["md_inner_simIdxs"],
-        md_outer_simIdxs=data["md_outer_simIdxs"],
-        lstntuple_file=data["lstntuple_file"],
-        lstntuple_entry=data["lstntuple_entry"],
-    )
+    @classmethod
+    def load(cls, path: str) -> "MDsFromOneEvent":
+        """The event in the .pt file at path."""
+        data = torch.load(path, weights_only=True)
+        return cls(
+            md_features=data["md_features"],
+            md_simIdx=data["md_simIdx"],
+            md_simFeatures=data["md_simFeatures"],
+            md_hitIdx=data["md_hitIdx"],
+            md_inner_simIdxs=data["md_inner_simIdxs"],
+            md_outer_simIdxs=data["md_outer_simIdxs"],
+            lstntuple_file=data["lstntuple_file"],
+            lstntuple_entry=data["lstntuple_entry"],
+        )
 
 
 def event_paths(pt_dir: str) -> list[str]:

@@ -28,7 +28,7 @@ rcParams.update({
     "figure.subplot.right": 0.99,
     "figure.subplot.top": 0.95,
 })
-from mdml.data import MD_FEATURES, read_event
+from mdml.data import MD_FEATURES, MDsFromOneEvent
 from mdml.md_transformer import MDInputs, PatchDataset
 from mdml.md_transformer import LayerPairWindows, FIRST_LAYER, N_LAYERS
 from mdml.md_transformer import Patch, wrap_phi
@@ -105,7 +105,7 @@ def plot_md_eta_phi_windows(pdf: PdfPages) -> None:
     torch.manual_seed(SEED)
     dataset = PatchDataset(paths=[FNAME], config=CONFIG, train=True)
     pat = dataset[0][0]
-    mdi = MDInputs.from_mds(mds=read_event(path=FNAME), pt_min=CONFIG["pt_min"])
+    mdi = MDInputs.from_mds(mds=MDsFromOneEvent.load(path=FNAME), pt_min=CONFIG["pt_min"])
     md_eta = mdi.md_eta[pat.md_idx].numpy()
     md_phi = mdi.md_phi[pat.md_idx].numpy()
     md_layer = pat.md_layer.numpy() + FIRST_LAYER
@@ -317,7 +317,7 @@ def plot_windows(logname: str, pdf: PdfPages) -> None:
 
 
 def print_debug_info(data: dict) -> None:
-    mds_one_event = read_event(FNAME)
+    mds_one_event = MDsFromOneEvent.load(path=FNAME)
     mdinputs = MDInputs.from_mds(mds_one_event, pt_min=PT_MIN)
     print("md_inputs.shape:", mdinputs.md_inputs.shape)
 

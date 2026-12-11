@@ -21,12 +21,13 @@ import argparse
 import os
 import time
 from dataclasses import asdict, dataclass, fields
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import awkward as ak
 import numpy as np
 import uproot
 
-from mdml.data import event_paths, lstntuple_and_entry, read_event
+from mdml.data import MDsFromOneEvent, event_paths, lstntuple_and_entry
 from mdml.harness.constants import COLUMNS, T4_COLUMNS
 from mdml.harness.performance import (
     concatenate_performances,
@@ -260,7 +261,7 @@ class PerfNtupleMaker:
                 f"[cache] event={idx + 1} n_events={len(self.pt_paths)} seconds={time.time() - start:.0f}",
                 flush=True,
             )
-            pred = self.algo.predict(mds=read_event(path=pt_path))
+            pred = self.algo.predict(mds=MDsFromOneEvent.load(path=pt_path))
             np.savez(
                 self.cache_path(pt_path=pt_path),
                 model=self.model,
@@ -290,7 +291,7 @@ class PerfNtupleMaker:
                     f"[load] event={idx + 1} n_events={len(self.pt_paths)} seconds={time.time() - start:.0f}",
                     flush=True,
                 )
-            self.mds_per_event.append(read_event(path=pt_path))
+            self.mds_per_event.append(MDsFromOneEvent.load(path=pt_path))
             self.preds_per_event.append(self.read_cached_predictions(pt_path=pt_path).pred)
 
     def set_or_choose_fake_cut(self, fake_cut: float | None) -> None:
