@@ -178,6 +178,22 @@ def concatenate_trackcands(trackcands: list[EventTrackCandidates]) -> EventTrack
     )
 
 
+def keep_trackcands(
+    trackcands: EventTrackCandidates,
+    is_kept: np.ndarray,
+) -> EventTrackCandidates:
+    """The track candidates with is_kept (shape (n_trackcands,)) True, in the same order."""
+    return EventTrackCandidates(
+        trackcand_hitIndices=trackcands.trackcand_hitIndices[is_kept],
+        trackcand_simIdx=trackcands.trackcand_simIdx[is_kept],
+        trackcand_score=trackcands.trackcand_score[is_kept],
+        trackcand_pt=trackcands.trackcand_pt[is_kept],
+        trackcand_eta=trackcands.trackcand_eta[is_kept],
+        trackcand_phi=trackcands.trackcand_phi[is_kept],
+        trackcand_nLayers=trackcands.trackcand_nLayers[is_kept],
+    )
+
+
 def trackcands_from_mds_matched_to_sim(
     event: ak.Record,
     min_layers: int = 0,
