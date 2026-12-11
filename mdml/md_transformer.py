@@ -41,10 +41,9 @@ import numpy as np
 import pytorch_lightning as pl
 import torch
 import yaml
-from sklearn.neighbors import NearestNeighbors
 from torch import nn
 
-from mdml.clustering import MIN_MDS, find_mdclusters, helix_phi0
+from mdml.clustering import MIN_MDS, find_mdclusters, helix_phi0, same_sim_neighbour_distance
 from mdml.data import (
     MD_FEATURES,
     SIM_FEATURES,
@@ -680,21 +679,15 @@ class MDTransformerNet:
             md_isKeptReal = (
                 pred.md_predProbFake < self.fake_cut
             ) & ~mdi.md_simIsFake.numpy()
-            kept_simIdx = mdi.md_simIdx.numpy()[md_isKeptReal]
-            kept_coordinates = md_coordinates[md_isKeptReal]
-            for sim in np.unique(kept_simIdx):
-                sim_coordinates = kept_coordinates[kept_simIdx == sim]
-                if len(sim_coordinates) < MIN_MDS:
-                    # Too few kept MDs for any of them to be a core point from this sim alone
-                    distances.extend([np.inf] * len(sim_coordinates))
-                    continue
-                # The nearest neighbour of each MD is itself, at distance 0
-                dist, _ = (
-                    NearestNeighbors(n_neighbors=MIN_MDS)
-                    .fit(sim_coordinates)
-                    .kneighbors(sim_coordinates)
+            # inf for MDs of sims with too few kept MDs for any to be a core point from that sim alone
+            distances.append(
+                same_sim_neighbour_distance(
+                    md_simIdx=mdi.md_simIdx.numpy()[md_isKeptReal],
+                    md_coordinates=md_coordinates[md_isKeptReal],
+                    n_neighbours=MIN_MDS,
                 )
-                distances.extend(dist[:, MIN_MDS - 1])
+            )
+        distances = np.concatenate(distances)
         self.eps = float(np.quantile(distances, self.config["eps_quantile"]))
         n_too_few = int(np.isinf(distances).sum())
         print_and_log(
