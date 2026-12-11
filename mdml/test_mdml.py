@@ -11,7 +11,15 @@ import os
 import numpy as np
 import torch
 
-from mdml.clustering import HELIX_K, NO_MDCLUSTER, find_mdclusters, helix_phi0
+from sklearn.neighbors import NearestNeighbors
+
+from mdml.clustering import (
+    HELIX_K,
+    NO_MDCLUSTER,
+    find_mdclusters,
+    helix_phi0,
+    same_sim_neighbour_distance,
+)
 from mdml.data import (
     MD_FEATURES,
     SIM_FEATURES,
@@ -138,6 +146,41 @@ def test_helix_phi0():
     assert np.allclose(md_phi0, phi0)
     assert md_phi0[3] == md_phi[3]
     assert md_phi0[4] == md_phi[4] + math.pi / 2
+
+
+def test_same_sim_neighbour_distance():
+    # Sim 4: MDs at x = 0, 1, 3, interleaved with sim 2's MDs; sim 2: x = 10, 10.5; sim 7: one MD
+    md_simIdx = np.array([4, 2, 4, 7, 2, 4])
+    md_coordinates = np.array([[0.0], [10.0], [1.0], [20.0], [10.5], [3.0]])
+    md_distance = same_sim_neighbour_distance(
+        md_simIdx=md_simIdx,
+        md_coordinates=md_coordinates,
+        n_neighbours=2,
+    )
+    # Nearest other MD of the same sim; sim 7 has no other
+    assert md_distance.tolist() == [1.0, 0.5, 1.0, np.inf, 0.5, 2.0]
+    # The 3rd nearest, counting itself: only sim 4 has 3 MDs
+    md_distance = same_sim_neighbour_distance(
+        md_simIdx=md_simIdx,
+        md_coordinates=md_coordinates,
+        n_neighbours=3,
+    )
+    assert md_distance.tolist() == [3.0, np.inf, 2.0, np.inf, np.inf, 3.0]
+
+
+def test_same_sim_neighbour_distance_matches_sklearn():
+    rng = np.random.default_rng(seed=1)
+    md_simIdx = rng.integers(0, 30, size=300)
+    md_coordinates = rng.normal(size=(300, 4))
+    md_distance = same_sim_neighbour_distance(
+        md_simIdx=md_simIdx,
+        md_coordinates=md_coordinates,
+        n_neighbours=3,
+    )
+    for sim in np.unique(md_simIdx):
+        is_sim = md_simIdx == sim
+        dist, _ = NearestNeighbors(n_neighbors=3).fit(md_coordinates[is_sim]).kneighbors(md_coordinates[is_sim])
+        assert np.allclose(md_distance[is_sim], dist[:, 2])
 
 
 # trackcands.py

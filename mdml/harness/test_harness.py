@@ -21,6 +21,7 @@ from mdml.harness.pmatched import UNMATCHED, best_sim, matched_sim
 from mdml.harness.trackcands import (
     N_T4_HITS,
     NO_HIT,
+    keep_trackcands,
     trackcands_from_mds_matched_to_sim,
     trackcands_from_t4s,
     trackcands_from_t5s,
@@ -292,6 +293,22 @@ def test_trackcands_from_t5s_and_t4s():
         drop_duplicate_cleaned=False,
     )
     assert trackcands.trackcand_simIdx.tolist() == [3, -999, 5, 6, -999, 7, 8, 9]
+
+
+def test_keep_trackcands():
+    # T5s 0 and 1 (5 and 6 layers), then T4s 0 and 4 (4 layers); keep those with at least 5 layers
+    trackcands = trackcands_from_t5s_and_t4s(event=T4_EVENT)
+    kept = keep_trackcands(
+        trackcands=trackcands,
+        is_kept=trackcands.trackcand_nLayers >= 5,
+    )
+    assert kept.trackcand_hitIndices.tolist() == [list(range(0, 10)), list(range(10, 20))]
+    assert kept.trackcand_simIdx.tolist() == [3, -999]
+    assert kept.trackcand_score.tolist() == [0.9, 0.8]
+    assert kept.trackcand_pt.tolist() == [1.5, 2.5]
+    assert kept.trackcand_eta.tolist() == [0.1, 0.2]
+    assert kept.trackcand_phi.tolist() == [-1.0, 0.0]
+    assert kept.trackcand_nLayers.tolist() == [5, 6]
 
 
 # Three stored sims (0, 1, 2); sim 7 is pileup (index >= 3)
