@@ -80,7 +80,7 @@ apptainer exec /ceph/users/atuna/ml-tracking.sif python3 -m pytest mdml/harness/
 
 ## Plotting
 
-We enjoy making plots of efficiency, fake rate, and duplicate rate. Their definitions are described in `harness/README.md`. For consistency, we make plots with the following parameters:
+We enjoy making plots of efficiency, fake rate, and duplicate rate. Their definitions are described in `harness/README.md`. For consistency, we make plots with the following parameters, which `mdml/plot/style.py` holds as constants (change both together):
 
 ### Binning
 

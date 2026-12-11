@@ -50,3 +50,30 @@ def find_mdclusters(
         min_samples=MIN_MDS,
     ).fit_predict(md_coordinates[md_isKept])
     return md_mdclusterIdx
+
+
+def same_sim_neighbour_distance(
+    md_simIdx: np.ndarray,
+    md_coordinates: np.ndarray,
+    n_neighbours: int,
+) -> np.ndarray:
+    """
+    shape (n_md,): each MD's distance to its n_neighbours-th nearest MD of the same sim (md_simIdx), counting
+    itself as the nearest at distance 0, as sklearn's kneighbors(n_neighbors=n_neighbours)[:, -1]; inf when its
+    sim has fewer than n_neighbours MDs. Vectorized: each sim's MDs are padded to the largest sim's count, so
+    memory is n_md x that count x n_coordinates.
+    """
+    order = np.argsort(md_simIdx, kind="stable")
+    sorted_coordinates = md_coordinates[order]
+    _, sim_start, sim_count = np.unique(md_simIdx[order], return_index=True, return_counts=True)
+    # For each sorted MD: its sim (0 .. n_sims - 1) and its slot among that sim's MDs
+    md_sim = np.repeat(np.arange(len(sim_start)), sim_count)
+    md_slot = np.arange(len(order)) - sim_start[md_sim]
+    # Padding is nan, so its distances are nan, then inf (never among the nearest)
+    sim_coordinates = np.full((len(sim_start), max(sim_count.max(), n_neighbours), md_coordinates.shape[1]), np.nan)
+    sim_coordinates[md_sim, md_slot] = sorted_coordinates
+    distances = np.linalg.norm(sim_coordinates[md_sim] - sorted_coordinates[:, None, :], axis=2)
+    distances[np.isnan(distances)] = np.inf
+    md_distance = np.empty(len(order))
+    md_distance[order] = np.partition(distances, n_neighbours - 1, axis=1)[:, n_neighbours - 1]
+    return md_distance
