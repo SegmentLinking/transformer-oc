@@ -5,6 +5,7 @@ decisions in `README.md`.
 
 ## Network inputs
 
+- [ ] Remake `.pt` files with `md_pt` instead of rederiving it from `dphichange` (NB: sign change)
 - [ ] Add one-hot encoded inputs for the MD's inner and outer isMacroPixel flags to `MD_FEATURES` (`data.py`).
 - [ ] Consider treating eta and phi the same way, absolute or relative to the patch centre (2026-12-03). Now eta
   is absolute in the inputs (also relative, as deta to the centre) and in the targets, while phi is only relative
