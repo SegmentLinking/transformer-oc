@@ -36,7 +36,7 @@ from mdml.harness.performance import (
     read_file_list,
     trackcands_of_event,
 )
-from mdml.harness.trackcands import EventTrackCandidates, keep_trackcands
+from mdml.harness.trackcands import TrackCandidatesFromOneEvent, keep_trackcands
 from mdml.md_transformer import MDPredictions, MDTransformerNet, print_and_log
 
 TRACKCAND_SOURCES = ["t5", "t5_and_t4", "md_transformer"]
@@ -381,7 +381,7 @@ class PerfNtupleMaker:
             sources += [mdml_source_name(min_layers=min_layers) for min_layers in self.mdml_min_layers]
         return sources
 
-    def event_trackcands(self, event: ak.Record, idx: int, pt_path: str) -> dict[str, EventTrackCandidates]:
+    def event_trackcands(self, event: ak.Record, idx: int, pt_path: str) -> dict[str, TrackCandidatesFromOneEvent]:
         """One event's track candidates for each perf ntuple source; idx is the event's index in pt_paths."""
         trackcands_of_source = {}
         for source in self.trackcands:

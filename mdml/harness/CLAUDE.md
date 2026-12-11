@@ -17,7 +17,7 @@ Working rules for the evaluation harness. The design note, with what goes in and
   for an unmatched sim and `NO_HIT = -999` for hit padding, but always test with `< 0` (or keep with `>= 0`).
 - **Say "track candidate", write `trackcand`.** In prose (docstrings, comments, READMEs) write "track candidate",
   never bare "candidate": in LST, "candidate" alone is ambiguous. In identifiers write `trackcand`
-  (`n_trackcands_per_sim`, `trackcand_simIdx`); in CamelCase, spell it out (`EventTrackCandidates`). Not `tc`,
+  (`n_trackcands_per_sim`, `trackcand_simIdx`); in CamelCase, spell it out (`TrackCandidatesFromOneEvent`). Not `tc`,
   which in the LSTNtuple means LST's own TC container.
 - **Name per-track-candidate arrays like LST branches:** `trackcand_simIdx` after `t5_simIdx`,
   `trackcand_hitIndices` after `t5_hitIndices`.

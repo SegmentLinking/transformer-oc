@@ -40,7 +40,7 @@ from mdml.harness.metrics import (
     n_trackcands_per_sim,
 )
 from mdml.harness.trackcands import (
-    EventTrackCandidates,
+    TrackCandidatesFromOneEvent,
     trackcands_from_mds_matched_to_sim,
     trackcands_from_t5s,
     trackcands_from_t5s_and_t4s,
@@ -301,7 +301,7 @@ def trackcands_of_event(
     min_layers: int,
     md_transformer: MDTransformerNet | None,
     pt_path: str,
-) -> EventTrackCandidates:
+) -> TrackCandidatesFromOneEvent:
     """One event's track candidates from trackcand_source, each with its sim from its source."""
     if trackcand_source == "t5":
         trackcands = trackcands_from_t5s(
@@ -326,7 +326,7 @@ def trackcands_of_event(
 
 def perf_of_event(
     event: ak.Record,
-    trackcands: EventTrackCandidates,
+    trackcands: TrackCandidatesFromOneEvent,
     vtxperp_max: float = DENOMINATOR_VTXPERP_MAX,
 ) -> Performance:
     """

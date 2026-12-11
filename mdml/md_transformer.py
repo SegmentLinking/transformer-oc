@@ -50,7 +50,7 @@ from mdml.data import (
     MDsFromOneEvent,
     event_paths,
 )
-from mdml.harness.trackcands import EventTrackCandidates
+from mdml.harness.trackcands import TrackCandidatesFromOneEvent
 from mdml.trackcands import trackcands_from_mdclusters
 
 # Decoding settings added to the config after the first saved models: their values for those models
@@ -699,7 +699,7 @@ class MDTransformerNet:
             config=self.config,
         )
 
-    def trackcands(self, paths: list[str]) -> list[EventTrackCandidates]:
+    def trackcands(self, paths: list[str]) -> list[TrackCandidatesFromOneEvent]:
         """
         The track candidates of each event in paths, in the same order (the harness calls this). DBSCAN runs in
         cluster_space; the track candidates' pT, eta and phi always come from the predicted kinematics.
@@ -715,7 +715,7 @@ class MDTransformerNet:
             )
         return event_trackcands
 
-    def trackcands_of_event(self, mds: MDsFromOneEvent, pred: MDPredictions) -> EventTrackCandidates:
+    def trackcands_of_event(self, mds: MDsFromOneEvent, pred: MDPredictions) -> TrackCandidatesFromOneEvent:
         """
         One event's track candidates from its MDs and their predictions: fake cut, DBSCAN in cluster_space, one
         per MD cluster.

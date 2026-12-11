@@ -32,6 +32,7 @@ decisions in `README.md`.
 
 ## Code
 
+- [ ] Consider renaming the `FromOneEvent` classes to be `PerEvent` to save typing (`TrackCandidatesFromOneEvent`, `MDsFromOneEvent`)
 - [ ] Speed up `MDTransformerNet.predict`, about 2 s of the harness's 2.2 s per event on the V100
   (run_2026_11_19_224953, first validation file). About 1.3 s of it is building the 84 grid patches on the CPU,
   each scanning all ~50k MDs of the event; the forward pass is 0.45–0.8 s. Ideas: sort MDs into grid cells once,
@@ -72,9 +73,6 @@ Listed in `harness/CLAUDE.md`, "Open questions for colleagues" (open since 2026-
   only turns them back into `md_phi` with `atan2`. Needs regenerating the datasets. Done 2026-12-09: `md_processing.py`
   stores phi (and anchorIsInner), and `MD_FEATURES` reads it (see the README's Decisions).
 - [x] Rename SimpleMDNet to MDMLP (2026-11-20). Dropped 2026-12-05: SimpleMDNet is removed.
-- [x] Decide how to de-duplicate `harness/trackcands.py` `EventTrackCandidates` and `mdml/trackcands.py`
-  `TrackCandidatesFromOneEvent` (copied on 2026-11-19). Decided 2026-12-05: keep only `EventTrackCandidates`
-  in `harness/trackcands.py` (see the README's Decisions).
 - [x] Vertex regression (2026-11-22): train with `sim_vz_weight` and `sim_vtxperp_weight` > 0 and measure how well
   the network regresses each MD's sim track production vertex (`[md_quality]` keys `vz_res_iqr`,
   `vtxperp_res_iqr`). One MD alone should resolve it poorly (the 2S strips have little z information), but

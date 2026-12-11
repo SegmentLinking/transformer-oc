@@ -37,7 +37,7 @@ TRUTH_SCORE = 1.0
 
 
 @dataclass
-class EventTrackCandidates:
+class TrackCandidatesFromOneEvent:
     """
     One event's track candidates: entry i of every field belongs to track candidate i.
 
@@ -59,7 +59,7 @@ class EventTrackCandidates:
 def trackcands_from_t5s(
     event: ak.Record,
     drop_duplicate_cleaned: bool = True,
-) -> EventTrackCandidates:
+) -> TrackCandidatesFromOneEvent:
     """
     The event's T5s as track candidates: their base hits, sim t5_simIdx, score t5_dnnScore, and t5_pt, t5_eta,
     t5_phi, and nLayers t5_nLayers, which counts the extension layers too, though their hits are dropped.
@@ -92,7 +92,7 @@ def trackcands_from_t5s(
         target=N_T5_BASE_HITS,
         clip=True,
     )
-    return EventTrackCandidates(
+    return TrackCandidatesFromOneEvent(
         trackcand_hitIndices=ak.to_numpy(ak.fill_none(base_hits, NO_HIT)),
         trackcand_simIdx=ak.to_numpy(event["t5_simIdx"][is_kept]),
         trackcand_score=ak.to_numpy(event["t5_dnnScore"][is_kept]),
@@ -106,7 +106,7 @@ def trackcands_from_t5s(
 def trackcands_from_t4s(
     event: ak.Record,
     drop_duplicate_cleaned: bool = True,
-) -> EventTrackCandidates:
+) -> TrackCandidatesFromOneEvent:
     """
     The event's T4s as track candidates: sim t4_simIdx, score 1 - t4_fakeScore (higher is more likely real, as
     t5_dnnScore), t4_pt, t4_eta, t4_phi, and nLayers N_T4_LAYERS. The LSTNtuple stores no T4 hits, so every hit
@@ -121,7 +121,7 @@ def trackcands_from_t4s(
     if drop_duplicate_cleaned:
         is_kept = (dup_bitmask & T4_DUPLICATE_CLEANING_BITS) == 0
     n_kept = np.sum(is_kept)
-    return EventTrackCandidates(
+    return TrackCandidatesFromOneEvent(
         trackcand_hitIndices=np.full((n_kept, N_T4_HITS), NO_HIT, dtype=int),
         trackcand_simIdx=ak.to_numpy(event["t4_simIdx"])[is_kept],
         trackcand_score=1 - ak.to_numpy(event["t4_fakeScore"])[is_kept],
@@ -135,7 +135,7 @@ def trackcands_from_t4s(
 def trackcands_from_t5s_and_t4s(
     event: ak.Record,
     drop_duplicate_cleaned: bool = True,
-) -> EventTrackCandidates:
+) -> TrackCandidatesFromOneEvent:
     """
     LST's outer-tracker track candidates: the T5s (trackcands_from_t5s), then the T4s (trackcands_from_t4s), with
     drop_duplicate_cleaned passed to both. Hits are padded with NO_HIT to the wider of the two.
@@ -151,7 +151,7 @@ def trackcands_from_t5s_and_t4s(
     return concatenate_trackcands(trackcands=[t5s, t4s])
 
 
-def concatenate_trackcands(trackcands: list[EventTrackCandidates]) -> EventTrackCandidates:
+def concatenate_trackcands(trackcands: list[TrackCandidatesFromOneEvent]) -> TrackCandidatesFromOneEvent:
     """
     One event's track candidates from several collections, in list order. Hits are padded with NO_HIT to the
     widest collection.
@@ -167,7 +167,7 @@ def concatenate_trackcands(trackcands: list[EventTrackCandidates]) -> EventTrack
         for tcs in trackcands
     ]
     cat = np.concatenate
-    return EventTrackCandidates(
+    return TrackCandidatesFromOneEvent(
         trackcand_hitIndices=cat(hit_indices),
         trackcand_simIdx=cat([tcs.trackcand_simIdx for tcs in trackcands]),
         trackcand_score=cat([tcs.trackcand_score for tcs in trackcands]),
@@ -179,11 +179,11 @@ def concatenate_trackcands(trackcands: list[EventTrackCandidates]) -> EventTrack
 
 
 def keep_trackcands(
-    trackcands: EventTrackCandidates,
+    trackcands: TrackCandidatesFromOneEvent,
     is_kept: np.ndarray,
-) -> EventTrackCandidates:
+) -> TrackCandidatesFromOneEvent:
     """The track candidates with is_kept (shape (n_trackcands,)) True, in the same order."""
-    return EventTrackCandidates(
+    return TrackCandidatesFromOneEvent(
         trackcand_hitIndices=trackcands.trackcand_hitIndices[is_kept],
         trackcand_simIdx=trackcands.trackcand_simIdx[is_kept],
         trackcand_score=trackcands.trackcand_score[is_kept],
@@ -197,7 +197,7 @@ def keep_trackcands(
 def trackcands_from_mds_matched_to_sim(
     event: ak.Record,
     min_layers: int = 0,
-) -> EventTrackCandidates:
+) -> TrackCandidatesFromOneEvent:
     """
     Ground truth: one track candidate per stored sim, made of the hits of the OT MDs matched to the sim
     (md_simIdx: both hits from that sim). MDs with hits from different sims are left out, though a model could
@@ -239,7 +239,7 @@ def trackcands_from_mds_matched_to_sim(
     for i_trackcand, hits in enumerate(kept_hits):
         hit_indices[i_trackcand, : len(hits)] = hits
     kept_sims = np.array(kept_sims, dtype=int)
-    return EventTrackCandidates(
+    return TrackCandidatesFromOneEvent(
         trackcand_hitIndices=hit_indices,
         trackcand_simIdx=kept_sims,
         trackcand_score=np.full(len(kept_sims), TRUTH_SCORE),

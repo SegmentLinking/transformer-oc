@@ -1,12 +1,12 @@
 """
-Track candidates built by mdml models from MD clusters, as the harness's EventTrackCandidates.
+Track candidates built by mdml models from MD clusters, as the harness's TrackCandidatesFromOneEvent.
 """
 
 import numpy as np
 
 from mdml.data import MD_FEATURES, MDsFromOneEvent
 from mdml.harness.pmatched import matched_sim
-from mdml.harness.trackcands import NO_HIT, EventTrackCandidates
+from mdml.harness.trackcands import NO_HIT, TrackCandidatesFromOneEvent
 
 # Columns of md_predKinematics: q/pT, eta, cos phi, sin phi
 N_PRED_KINEMATICS = 4
@@ -17,7 +17,7 @@ def trackcands_from_mdclusters(
     md_mdclusterIdx: np.ndarray,
     md_predProbFake: np.ndarray,
     md_predKinematics: np.ndarray,
-) -> EventTrackCandidates:
+) -> TrackCandidatesFromOneEvent:
     """
     One track candidate per MD cluster index >= 0, in increasing index:
     - trackcand_hitIndices: the sorted unique hits of its MDs (md_hitIdx), padded with NO_HIT
@@ -57,7 +57,7 @@ def trackcands_from_mdclusters(
     for trackcand, hits in enumerate(hit_lists):
         trackcand_hitIndices[trackcand, : len(hits)] = hits
     kinematics = np.array(kinematics).reshape(-1, N_PRED_KINEMATICS)
-    return EventTrackCandidates(
+    return TrackCandidatesFromOneEvent(
         trackcand_hitIndices=trackcand_hitIndices,
         trackcand_simIdx=np.array(sims, dtype=np.int64),
         trackcand_score=np.array(scores),
