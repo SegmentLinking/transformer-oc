@@ -11,26 +11,9 @@ import torch
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib import rcParams
-rcParams.update({
-    "font.size": 16,
-    "figure.figsize": (8, 8),
-    "xtick.direction": "in",
-    "ytick.direction": "in",
-    "xtick.top": True,
-    "ytick.right": True,
-    "xtick.minor.visible": True,
-    "ytick.minor.visible": True,
-    "axes.grid": True,
-    "axes.grid.which": "both",
-    "grid.linewidth": 0.5,
-    "grid.alpha": 0.1,
-    "grid.color": "gray",
-    "figure.subplot.left": 0.10,
-    "figure.subplot.bottom": 0.09,
-    "figure.subplot.right": 0.97,
-    "figure.subplot.top": 0.95,
-})
+from mdml.plot.style import RCPARAMS
 from mdml.data import MD_FEATURES, MDsFromOneEvent
+rcParams.update(RCPARAMS)
 CMAP = "rainbow"
 CMIN = 0.5
 ETA_BINS = np.linspace(-2.8, 2.8, 57)
