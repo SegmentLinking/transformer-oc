@@ -21,10 +21,10 @@ from matplotlib.backends.backend_pdf import PdfPages
 
 from mdml.harness.metrics import DENOMINATOR_PT_MIN, DENOMINATOR_VTXPERP_MAX
 from mdml.harness.performance import Performance, fraction_and_uncertainty
-from mdml.plot.style import ETA_BINS, NLAYERS_BINS, PHI_BINS, PT_HIGH_BINS, PT_LOW_BINS, VTXPERP_BINS
+from mdml.plot.style import ETA_BINS, NLAYERS_BINS, PHI_BINS, PT_HIGH_BINS, PT_LOW_BINS, VTXPERP_BINS, LOG_PT_TICKS, FAKE_PT_XLIM, YMAX
 
 FIGSIZE = (8, 7)
-MARKERSIZE = 4
+MARKERSIZE = 6
 NOTE_FONTSIZE = 10
 LEGEND_FONTSIZE = 15
 # Bottom legends sit this far above the bottom of the axes (axes units)
@@ -319,20 +319,25 @@ def draw_page(
         n_selected, _ = np.histogram(curve.values[curve.is_selected], bins=bins)
         fraction, uncertainty = fraction_and_uncertainty(n_selected=n_selected, n_total=n_total)
         y_highest = max(y_highest, np.nanmax(fraction + uncertainty))
+
+        markerfacecolor = "none" if "5 layers" in curve.label else curve.color
+
         ax.errorbar(
             bin_centers,
             fraction,
-            xerr=[bin_centers - bin_lows, bin_highs - bin_centers],
+            # xerr=[bin_centers - bin_lows, bin_highs - bin_centers],
             yerr=uncertainty,
             fmt="o",
             color=curve.color,
             markersize=MARKERSIZE,
+            markerfacecolor=markerfacecolor,
             linewidth=1,
             label=f"{curve.label} ({curve.total:.3g})",
         )
     if log_x:
         ax.semilogx()
-        ax.xaxis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:g}"))
+        ax.set_xticks(LOG_PT_TICKS)
+        ax.get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
     if log_y:
         ax.semilogy()
     ax.set_xlabel(xlabel)
@@ -348,8 +353,20 @@ def draw_page(
             fontsize=LEGEND_FONTSIZE,
             frameon=False,
         )
+    if "fake rate" in ylabel.lower() and bins.shape == PT_LOW_BINS.shape and np.allclose(bins, PT_LOW_BINS):
+        ax.set_xlim(FAKE_PT_XLIM)
+    if "fake rate" in ylabel.lower():
+        ax.set_ylim(None, YMAX["fake"])
+    if "duplicate rate" in ylabel.lower():
+        ax.set_ylim(None, YMAX["duplicate"])
     ax.grid(alpha=0.2)
     pdf.savefig(fig)
+
+    if "duplicate rate" in ylabel.lower():
+        ax.set_ylim(1.0e-5, 1.0e1)
+        ax.semilogy()
+        pdf.savefig(fig)
+
     plt.close(fig)
 
 
