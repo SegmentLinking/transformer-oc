@@ -19,23 +19,14 @@ rcParams.update({"figure.subplot.left": 0.14})
 CMAP = "rainbow"
 CMIN = 0.5
 EPS = 1e-5
-VX_BINS = VY_BINS = np.linspace(-10, 10, 101)
 VR_BINS = np.logspace(np.log10(EPS), 3, 101)
 VZ_BINS = np.linspace(-300, 300, 301)
 EVENT_BINS = np.arange(-10.5, 250.5, 1)
-BC_BINS = np.arange(-5.5, 5.5, 1)
+BC_BINS = np.arange(-5.5, 5.0, 1)
 ARGS2D = dict(
     cmap=CMAP,
     cmin=CMIN,
 )
-COLUMNS = [
-    SIM_FEATURES.index("sim_vx"),
-    SIM_FEATURES.index("sim_vy"),
-    SIM_FEATURES.index("sim_vz"),
-    SIM_FEATURES.index("sim_vtxperp"),
-    SIM_FEATURES.index("sim_event"),  # 0 = hard scatter, >0 = pileup
-    SIM_FEATURES.index("sim_bunchCrossing"),  # 0 = in-time
-]
 
 
 def main():
@@ -77,20 +68,19 @@ def parse_args() -> argparse.Namespace:
 
 
 def plot(mds: torch.Tensor, pdf: PdfPages) -> None:
+
     sim_vx = mds[:, SIM_FEATURES.index("sim_vx")]
     sim_vy = mds[:, SIM_FEATURES.index("sim_vy")]
     sim_vr = mds[:, SIM_FEATURES.index("sim_vtxperp")]
     sim_vz = mds[:, SIM_FEATURES.index("sim_vz")]
     sim_event = mds[:, SIM_FEATURES.index("sim_event")]
     sim_bunchCrossing = mds[:, SIM_FEATURES.index("sim_bunchCrossing")]
-    if not np.allclose(sim_vr, torch.hypot(sim_vx, sim_vy)):
+    if not torch.allclose(sim_vr, torch.hypot(sim_vx, sim_vy)):
         raise ValueError("Something is wrong: sim_vr != hypot(sim_vx, sim_vy)")
+
     n_md = len(sim_vx)
-    n_md_vr_zero = (torch.abs(sim_vr) < EPS).sum()
-    weights = torch.ones_like(sim_vx) / len(sim_vx)
-    print(np.sort(torch.abs(sim_vr).numpy()))
-    print("Mean sim_vr:", torch.mean(torch.abs(sim_vr)))
-    print("Median sim_vr:", torch.median(torch.abs(sim_vr)))
+    n_md_vr_zero = (sim_vr < EPS).sum()
+    weights = torch.ones(n_md) / float(n_md)
 
     # sim_vr
     fig, ax = plt.subplots()
