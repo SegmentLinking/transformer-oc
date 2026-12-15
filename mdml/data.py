@@ -10,6 +10,7 @@ import torch
 
 MD_FEATURES = [
     "layer",
+    "isPS",
     "rt",
     "phi",
     "z",

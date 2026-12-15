@@ -60,6 +60,7 @@ FIRST_LAYER = 1
 N_LAYERS = 11
 # Fixed input scales, about the largest |value| of each feature. No absolute phi here: see absolute_phi
 FEATURE_SCALES = {
+    "isPS": 1.0,  # 1 for PS modules, 0 for 2S
     "rt": 110.0,  # cm
     "z": 270.0,  # cm
     "drt": 5.0,  # cm
@@ -67,6 +68,7 @@ FEATURE_SCALES = {
     "dz": 5.0,  # cm
     "eta": 2.5,
     "qoverpt": 1.0,  # GeV^-1
+    "anchorIsInner": 1.0,  # 1 if the MD "anchor" hit is the innermost hit
 }
 # + layer one-hot, + (deta, dphi) to the patch centre scaled by the half-widths of patch + margin
 N_INPUTS = N_LAYERS + len(FEATURE_SCALES) + 2
