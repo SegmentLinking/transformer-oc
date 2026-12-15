@@ -3,6 +3,18 @@
 Open items for the MD-based networks. When an item is done or decided, check it and move it to Completed; record
 decisions in `README.md`.
 
+## After Tracking POG presentation, in order:
+- [x] Remake `.pt` files:
+  - [x] Use `md_pt` instead of rederiving it from `dphichange`
+  - [x] Add boolean input for a MD's isPS flag to `MD_FEATURES` (`data.py`)
+- [x] Update md_transformer.py to deal with `isPS`
+- [ ] Treat eta and phi equivalently in the patching code
+- [ ] Train without a pt cut when classifying fakes, not 0.8 GeV
+- [ ] Add sim_vcosphi, sim_vsinphi (`atan2(sim_vy, sim_vx)`) to regression targets
+- [ ] Increase the patch size a bit: eta/phi 0.25/0.5 -> 0.4/0.6283185307179586 (same for margin)
+- [ ] Rerun 100-epoch training
+- [ ] Rerun 200-epoch training
+
 ## Network inputs
 
 - [ ] Remake `.pt` files with `md_pt` instead of rederiving it from `dphichange` (NB: sign change)
@@ -23,6 +35,7 @@ decisions in `README.md`.
 - [ ] Rename `training_interactive.yaml` to be `training_interactive_pod.yaml`
 - [ ] Push `training_interactive_job.yaml`
 - [ ] How to launch an automatic (non-interactive) training without hardcoding MD vs T3 training
+- [ ] Consider if information is being thrown away by calling MDs with pT less than 0.8 GeV as "fake"
 - [ ] Decide about putting the `LayerPairWindows` calibration constants (per-layer-pair eta and phi windows) into a
   config file, instead of re-calculating them on every training run (2026-12-03), or deriving them from helix
   trajectories. See the README's open note on `window_quantile` (keep `window_scale`).

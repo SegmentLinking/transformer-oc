@@ -8,8 +8,7 @@ production vertex (sim_vz, sim_vtxperp; trained only if sim_vz_weight, sim_vtxpe
 
 - Patches: a patch is the MDs within half-widths (patch_eta, patch_phi) of a centre. Around it, a margin of
   half-widths (margin_eta, margin_phi) adds context: margin MDs are seen by attention but are not in the loss or
-  the predictions. phi is relative to the patch centre in the inputs and targets, so the network is phi-symmetric
-  unless absolute_phi also gives it each MD's absolute phi.
+  the predictions.
 - Attention: an MD attends to another only if their |deta| and |dphi| are within the window of their layer pair:
   a quantile of the |deta| and |dphi| of same-sim MD pairs in training events (LayerPairWindows.from_events).
 - Inference: a patch grid (patches with margin 0) covers the event, so each MD is in exactly one grid patch; each
@@ -58,7 +57,7 @@ CLUSTER_DEFAULTS = {"cluster_phi": "regressed", "cluster_scales": None}
 # LST outer-tracker layers 1-6 (barrel) and 7-11 (endcap), one-hot encoded
 FIRST_LAYER = 1
 N_LAYERS = 11
-# Fixed input scales, about the largest |value| of each feature. No absolute phi here: see absolute_phi
+# Fixed input scales, about the largest |value| of each feature
 FEATURE_SCALES = {
     "isPS": 1.0,  # 1 for PS modules, 0 for 2S
     "rt": 110.0,  # cm
@@ -67,13 +66,14 @@ FEATURE_SCALES = {
     "dphi": 0.01,
     "dz": 5.0,  # cm
     "eta": 2.5,
+    "cosphi": 1.0,
+    "sinphi": 1.0,
     "qoverpt": 1.0,  # GeV^-1
     "anchorIsInner": 1.0,  # 1 if the MD "anchor" hit is the innermost hit
 }
+N_PATCH_COORDS = 2
 # + layer one-hot, + (deta, dphi) to the patch centre scaled by the half-widths of patch + margin
-N_INPUTS = N_LAYERS + len(FEATURE_SCALES) + 2
-# absolute_phi: + each MD's absolute (cos phi, sin phi)
-N_ABSOLUTE_PHI_INPUTS = 2
+N_INPUTS = N_LAYERS + len(FEATURE_SCALES) + N_PATCH_COORDS
 SIM_KINEMATICS = ["sim_qoverpt", "sim_eta", "sim_cosphi", "sim_sinphi"]
 # Production vertex of each MD's sim, regressed as asinh(sim_vz / scale) and log1p(sim_vtxperp / scale): linear
 # within about one scale (the luminous region, ~5 cm in z), logarithmic in the tails of secondaries (to ~2 m).
@@ -82,8 +82,9 @@ SIM_VZ_SCALE = 5.0  # cm
 SIM_VTXPERP_SCALE = 1.0  # cm
 # One per vertex output: (asinh(sim_vz / SIM_VZ_SCALE), log1p(sim_vtxperp / SIM_VTXPERP_SCALE))
 SIM_VERTEX_SCALES = [SIM_VZ_SCALE, SIM_VTXPERP_SCALE]
-# The patch grid covers |eta| <= MD_ETA_MAX; the largest |md eta| seen is 2.78
+# The patch grid covers |eta| <= MD_ETA_MAX and all of phi, [-MD_PHI_MAX, MD_PHI_MAX)
 MD_ETA_MAX = 2.8
+MD_PHI_MAX = np.pi
 # Layer pairs with fewer same-sim MD pairs get a zero-width window (no attention between them)
 MIN_WINDOW_PAIRS = 50
 # Gradients are rescaled so their total norm is at most this
@@ -242,7 +243,7 @@ class LayerPairWindows:
 class MDInputs:
     """
     One event's MDs prepared for the network (n_md rows each): the per-MD inputs that patches are cut from, the
-    (eta, phi) that patches select on, and the training targets.
+    (eta, phi) that patches select on, and the training targets. If no sim, the sim kinematics are nan.
     """
 
     # (n_md, N_LAYERS + len(FEATURE_SCALES)): layer one-hot, scaled features
@@ -252,7 +253,7 @@ class MDInputs:
     md_layer: torch.Tensor  # layer - FIRST_LAYER
     md_simIdx: torch.Tensor
     md_simIsFake: torch.Tensor  # no sim, or sim pT < pt_min
-    md_simKinematics: torch.Tensor  # (n_md, 3): sim q/pT, eta, phi; nan if no sim
+    md_simKinematics: torch.Tensor  # (n_md, 4): SIM_KINEMATICS
     # (n_md, 2):
     #   asinh(sim_vz / SIM_VZ_SCALE),
     #   log1p(sim_vtxperp / SIM_VTXPERP_SCALE),
@@ -265,16 +266,19 @@ class MDInputs:
         md_features = mds.md_features
         md_simFeatures = mds.md_simFeatures
         md_layer = md_features[:, MD_FEATURES.index("layer")].long() - FIRST_LAYER
-        md_scaled = [
-            md_features[:, MD_FEATURES.index(name)] / scale
-            for name, scale in FEATURE_SCALES.items()
-        ]
+        md_phi = md_features[:, MD_FEATURES.index("phi")]
+        md_unscaled = {fn: md_features[:, MD_FEATURES.index(fn)] for fn in MD_FEATURES}
+        md_unscaled["cosphi"] = torch.cos(md_phi)
+        md_unscaled["sinphi"] = torch.sin(md_phi)
+        md_scaled = [md_unscaled[fn] / scale for fn, scale in FEATURE_SCALES.items()]
         md_simPt = md_simFeatures[:, SIM_FEATURES.index("sim_pt")]
+        md_simPhi = md_simFeatures[:, SIM_FEATURES.index("sim_phi")]
         md_simKinematics = torch.stack(
             [
                 md_simFeatures[:, SIM_FEATURES.index("sim_q")] / md_simPt,
                 md_simFeatures[:, SIM_FEATURES.index("sim_eta")],
-                md_simFeatures[:, SIM_FEATURES.index("sim_phi")],
+                torch.cos(md_simPhi),
+                torch.sin(md_simPhi),
             ],
             dim=1,
         )
@@ -302,7 +306,7 @@ class MDInputs:
                 dim=1,
             ),
             md_eta=md_features[:, MD_FEATURES.index("eta")],
-            md_phi=md_features[:, MD_FEATURES.index("phi")],
+            md_phi=md_phi,
             md_layer=md_layer,
             md_simIdx=mds.md_simIdx,
             md_simIsFake=(mds.md_simIdx < 0) | (md_simPt < pt_min),
@@ -324,7 +328,7 @@ class Patch:
     md_isMargin: torch.Tensor  # for context only, not in loss or predictions
     md_simIsFake: torch.Tensor
     md_simIdx: torch.Tensor
-    md_simKinematics: torch.Tensor  # (n, 4): SIM_KINEMATICS, phi relative to the centre
+    md_simKinematics: torch.Tensor  # (n, 4): SIM_KINEMATICS
     md_simVertex: torch.Tensor  # (n, 2): as MDInputs.md_simVertex
 
     @classmethod
@@ -338,7 +342,7 @@ class Patch:
         """
         The MDs of mdi within half-widths (patch_eta + margin_eta, patch_phi + margin_phi) of the centre; those
         outside (patch_eta, patch_phi) are the margin. Inputs: mdi.md_inputs, then (deta, dphi) to the centre
-        divided by the half-widths of patch + margin, then (if absolute_phi) each MD's absolute (cos phi, sin phi).
+        divided by the half-widths of patch + margin
         """
         eta_half = config["patch_eta"] + config["margin_eta"]
         phi_half = config["patch_phi"] + config["margin_phi"]
@@ -353,12 +357,6 @@ class Patch:
             mdi.md_inputs[md_idx],
             torch.stack([md_deta / eta_half, md_dphi / phi_half], dim=1),
         ]
-        if config["absolute_phi"]:
-            md_phi = mdi.md_phi[md_idx]
-            md_inputs.append(torch.stack([torch.cos(md_phi), torch.sin(md_phi)], dim=1))
-        md_simKinematics = mdi.md_simKinematics[md_idx]
-        # Not wrapped: only its cos and sin are used
-        md_simDphi = md_simKinematics[:, 2] - phi_centre
         return cls(
             eta_centre=eta_centre,
             phi_centre=phi_centre,
@@ -372,15 +370,7 @@ class Patch:
             ),
             md_simIsFake=mdi.md_simIsFake[md_idx],
             md_simIdx=mdi.md_simIdx[md_idx],
-            md_simKinematics=torch.stack(
-                [
-                    md_simKinematics[:, 0],
-                    md_simKinematics[:, 1],
-                    torch.cos(md_simDphi),
-                    torch.sin(md_simDphi),
-                ],
-                dim=1,
-            ),
+            md_simKinematics=mdi.md_simKinematics[md_idx],
             md_simVertex=mdi.md_simVertex[md_idx],
         )
 
@@ -496,7 +486,7 @@ class MDPredictions:
     """One event's network outputs (MDTransformerNet.predict); entry i of every field belongs to MD i."""
 
     md_predProbFake: np.ndarray  # (n_md,)
-    # (n_md, 4): q/pT, eta, cos phi, sin phi, with absolute phi
+    # (n_md, 4): q/pT, eta, cos phi, sin phi
     md_predKinematics: np.ndarray
     # (n_md, 2): sim_vz, sim_vtxperp in cm, back from the regressed asinh and log1p
     md_predVertex: np.ndarray
@@ -555,14 +545,14 @@ class MDTransformerNet:
         mdi = MDInputs.from_mds(mds=mds, pt_min=self.config["pt_min"])
         n_eta, n_phi = patch_grid(config=self.config)
         eta_width = 2 * MD_ETA_MAX / n_eta
-        phi_width = 2 * np.pi / n_phi
+        phi_width = 2 * MD_PHI_MAX / n_phi
         # The grid patch (row in eta, column in phi) that holds each MD
         md_gridRow = torch.clamp(
             torch.floor((mdi.md_eta + MD_ETA_MAX) / eta_width).long(),
             0,
             n_eta - 1,
         )
-        md_gridCol = torch.floor((mdi.md_phi + np.pi) / phi_width).long() % n_phi
+        md_gridCol = torch.floor((mdi.md_phi + MD_PHI_MAX) / phi_width).long() % n_phi
         n_md = len(mdi.md_eta)
         md_predProbFake = torch.full((n_md,), torch.nan)
         md_predKinematics = torch.full((n_md, len(SIM_KINEMATICS)), torch.nan)
@@ -571,15 +561,14 @@ class MDTransformerNet:
         grid = [(row, col) for row in range(n_eta) for col in range(n_phi)]
         for start in range(0, len(grid), self.config["patches_per_batch"]):
             cells = grid[start : start + self.config["patches_per_batch"]]
-            phi_centres = [-np.pi + (col + 0.5) * phi_width for _, col in cells]
             patches = [
                 Patch.from_mdinputs(
                     mdi=mdi,
                     eta_centre=-MD_ETA_MAX + (row + 0.5) * eta_width,
-                    phi_centre=phi_centre,
+                    phi_centre=-MD_PHI_MAX + (col + 0.5) * phi_width,
                     config=self.config,
                 )
-                for (row, _), phi_centre in zip(cells, phi_centres)
+                for row, col in cells
             ]
             batch = collate_patches(patches=patches)
             batch = PatchBatch(
@@ -587,9 +576,7 @@ class MDTransformerNet:
             )
             with torch.no_grad():
                 logits, kinematics, vertex, embeddings = self.module(batch=batch)
-            for idx, ((row, col), phi_centre, pat) in enumerate(
-                zip(cells, phi_centres, patches)
-            ):
+            for idx, ((row, col), pat) in enumerate(zip(cells, patches)):
                 n_pat = len(pat.md_idx)
                 is_in_cell = (md_gridRow[pat.md_idx] == row) & (
                     md_gridCol[pat.md_idx] == col
@@ -598,13 +585,7 @@ class MDTransformerNet:
                 md_predProbFake[md_idx] = torch.sigmoid(
                     logits[idx, :n_pat][is_in_cell]
                 ).cpu()
-                relative = kinematics[idx, :n_pat][is_in_cell].cpu()
-                # Back from phi relative to the patch centre to absolute phi
-                phi = torch.atan2(relative[:, 3], relative[:, 2]) + phi_centre
-                md_predKinematics[md_idx] = torch.stack(
-                    [relative[:, 0], relative[:, 1], torch.cos(phi), torch.sin(phi)],
-                    dim=1,
-                )
+                md_predKinematics[md_idx] = kinematics[idx, :n_pat][is_in_cell].cpu()
                 transformed = vertex[idx, :n_pat][is_in_cell].cpu()
                 md_predVertex[md_idx] = torch.stack(
                     [
@@ -789,7 +770,7 @@ def patch_grid(config: dict) -> tuple[int, int]:
     without overlap, no wider than (patch_eta, patch_phi).
     """
     n_eta = int(np.ceil(MD_ETA_MAX / config["patch_eta"]))
-    n_phi = int(np.ceil(np.pi / config["patch_phi"]))
+    n_phi = int(np.ceil(MD_PHI_MAX / config["patch_phi"]))
     return n_eta, n_phi
 
 
@@ -1108,9 +1089,8 @@ class MDTransformerModule(nn.Module):
     def __init__(self, config: dict, windows: LayerPairWindows) -> None:
         super().__init__()
         hidden = config["hidden"]
-        n_inputs = N_INPUTS + (N_ABSOLUTE_PHI_INPUTS if config["absolute_phi"] else 0)
         self.input_mlp = nn.Sequential(
-            nn.Linear(n_inputs, hidden),
+            nn.Linear(N_INPUTS, hidden),
             nn.GELU(),
             nn.Linear(hidden, hidden),
         )
@@ -1143,8 +1123,8 @@ class MDTransformerModule(nn.Module):
         batch: PatchBatch,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """
-        md_predIsFakeLogit (n_patches, n_md_max), md_predKinematics (n_patches, n_md_max, 4) with phi relative
-        to the patch centre, md_predVertex (n_patches, n_md_max, 2) as MDInputs.md_simVertex, and
+        md_predIsFakeLogit (n_patches, n_md_max), md_predKinematics (n_patches, n_md_max, 4),
+        md_predVertex (n_patches, n_md_max, 2) as MDInputs.md_simVertex, and
         md_predEmbedding (n_patches, n_md_max, embed_dim).
         """
         mask = self.attention_mask(batch=batch)

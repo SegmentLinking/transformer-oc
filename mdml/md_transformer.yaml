@@ -27,8 +27,6 @@ n_blocks: 8
 hidden: 256
 n_heads: 4
 dropout: 0.0
-# false: phi only relative to the patch centre (phi-symmetric network); true: also each MD's absolute phi
-absolute_phi: false
 # Learned per-MD embedding for clustering, trained with a contrastive loss; 0: none
 embed_dim: 0
 
