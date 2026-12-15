@@ -15,7 +15,7 @@ n_val_events: 50
 pt_min: 0.8
 
 # ---- patches (all half-widths; eta, and phi in rad)
-patches_per_event: 8
+patches_per_event: 4
 patch_eta: 0.4
 patch_phi: 0.6283185307179586
 # Context around the patch: seen by attention, not in the loss or predictions
@@ -39,7 +39,7 @@ window_scale: 1.0
 window_n_events: 20
 
 # ---- training
-epochs: 10
+epochs: 100
 lr: 0.001
 weight_decay: 0.01
 mse_weight: 1.0
