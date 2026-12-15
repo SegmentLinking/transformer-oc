@@ -1244,7 +1244,7 @@ def log_md_quality(algo: MDTransformerNet, paths: list[str]) -> None:
     probs = np.concatenate(probs)
     is_fake = np.concatenate(is_fake)
     is_real = ~is_fake
-    # Real MDs only: (q/pT, eta, cos phi, sin phi) and the sim's (q/pT, eta, phi)
+    # Real MDs only: (q/pT, eta, cos phi, sin phi), predicted and the sim's
     kinematics = np.concatenate(kinematics)[is_real]
     sim_kinematics = np.concatenate(sim_kinematics)[is_real]
     # Real MDs only: (sim_vz, sim_vtxperp) in cm
@@ -1253,7 +1253,8 @@ def log_md_quality(algo: MDTransformerNet, paths: list[str]) -> None:
     )
     cut_keep90 = np.quantile(probs[is_real], 0.9)
     phi = np.arctan2(kinematics[:, 3], kinematics[:, 2])
-    phi_residual = wrap_phi(torch.from_numpy(phi - sim_kinematics[:, 2])).numpy()
+    sim_phi = np.arctan2(sim_kinematics[:, 3], sim_kinematics[:, 2])
+    phi_residual = wrap_phi(torch.from_numpy(phi - sim_phi)).numpy()
     print_and_log(
         line=(
             f"[md_quality] n_events={len(paths)} n_md={len(probs)} frac_real={is_real.mean():.4f} "
