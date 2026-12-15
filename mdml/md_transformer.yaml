@@ -16,11 +16,11 @@ pt_min: 0.8
 
 # ---- patches (all half-widths; eta, and phi in rad)
 patches_per_event: 8
-patch_eta: 0.25
-patch_phi: 0.5
+patch_eta: 0.4
+patch_phi: 0.6283185307179586
 # Context around the patch: seen by attention, not in the loss or predictions
-margin_eta: 0.25
-margin_phi: 0.5
+margin_eta: 0.4
+margin_phi: 0.6283185307179586
 
 # ---- network
 n_blocks: 8

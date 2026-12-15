@@ -8,10 +8,10 @@ decisions in `README.md`.
   - [x] Use `md_pt` instead of rederiving it from `dphichange`
   - [x] Add boolean input for a MD's isPS flag to `MD_FEATURES` (`data.py`)
 - [x] Update md_transformer.py to deal with `isPS`
-- [ ] Treat eta and phi equivalently in the patching code
-- [ ] Train without a pt cut when classifying fakes, not 0.8 GeV
-- [ ] Add sim_vcosphi, sim_vsinphi (`atan2(sim_vy, sim_vx)`) to regression targets
-- [ ] Increase the patch size a bit: eta/phi 0.25/0.5 -> 0.4/0.6283185307179586 (same for margin)
+- [x] Treat eta and phi equivalently in the patching code
+- [x] Loosen the pt cut when classifying fakes than 0.8 GeV?
+- [ ] Add sim_vcosphi, sim_vsinphi (`atan2(sim_vy, sim_vx)`) to regression targets?
+- [x] Increase the patch size a bit: eta/phi 0.25/0.5 -> 0.4/0.6283185307179586 (same for margin)
 - [ ] Rerun 100-epoch training
 - [ ] Rerun 200-epoch training
 

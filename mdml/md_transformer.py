@@ -504,6 +504,8 @@ class MDTransformerNet:
     """
 
     def __init__(self, config: dict, windows: LayerPairWindows) -> None:
+        # Fail now, not after training, if patches don't tile the grid evenly
+        patch_grid(config=config)
         self.config = config
         self.module = MDTransformerModule(config=config, windows=windows).to(
             config["device"]
@@ -766,11 +768,14 @@ class MDTransformerNet:
 
 def patch_grid(config: dict) -> tuple[int, int]:
     """
-    Number of grid patches in eta (over |eta| <= MD_ETA_MAX) and phi: patches with margin 0 that cover the event
-    without overlap, no wider than (patch_eta, patch_phi).
+    Number of grid patches in eta and phi that cover the event
     """
-    n_eta = int(np.ceil(MD_ETA_MAX / config["patch_eta"]))
-    n_phi = int(np.ceil(MD_PHI_MAX / config["patch_phi"]))
+    n_eta = round(MD_ETA_MAX / config["patch_eta"])
+    n_phi = round(MD_PHI_MAX / config["patch_phi"])
+    if not np.isclose(n_eta * config["patch_eta"], MD_ETA_MAX):
+        raise ValueError(f"patch_eta={config['patch_eta']} does not divide MD_ETA_MAX={MD_ETA_MAX}")
+    if not np.isclose(n_phi * config["patch_phi"], MD_PHI_MAX):
+        raise ValueError(f"patch_phi={config['patch_phi']} does not divide MD_PHI_MAX={MD_PHI_MAX}")
     return n_eta, n_phi
 
 
