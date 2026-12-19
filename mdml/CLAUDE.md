@@ -11,4 +11,5 @@ Rules and guidelines for MDML.
 ## Guidelines
 
 - Each step of a script’s `main` that loops over events or could take more than a few seconds prints a `[tag] key=value` line when it starts. Print the current time if there is not a meaningful `key=value` to print. Speed differs between machines (a step that takes seconds on phi3 took 15 minutes on NRP), so a silent step looks like a hang.
+- When comparing results, lead with efficiency, then fake rate and duplicate rate, and report how long the track candidates are (layers and MDs), not just whether a sim track was found.
 

@@ -2,6 +2,8 @@
 
 MDTransformer is a network that groups outer-tracker mini-doublets (MDs) into track candidates, and we will target performance to be better than T5 track reconstruction. Its performance is measured with the harness in `harness/`.
 
+Efficiency is the primary performance metric. Fake rate and duplicate rate come second. Among found tracks, long ones matter most, so working points such as `fake_keep` should keep as many of a track's MDs as possible, not just the minimum.
+
 This file is the living design note: update it whenever a decision is made or changed.
 
 ## How it works: MDTransformer

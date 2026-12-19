@@ -9,11 +9,12 @@ decisions in `README.md`.
   - [x] Add boolean input for a MD's isPS flag to `MD_FEATURES` (`data.py`)
 - [x] Update md_transformer.py to deal with `isPS`
 - [x] Treat eta and phi equivalently in the patching code
-- [x] Loosen the pt cut when classifying fakes than 0.8 GeV?
-- [ ] Add sim_vcosphi, sim_vsinphi (`atan2(sim_vy, sim_vx)`) to regression targets?
 - [x] Increase the patch size a bit: eta/phi 0.25/0.5 -> 0.4/0.6283185307179586 (same for margin)
-- [ ] Rerun 100-epoch training
+- [x] Rerun 100-epoch training
 - [ ] Rerun 200-epoch training
+- [ ] Loosen the pt cut when classifying fakes than 0.6 GeV
+- [ ] Add `sim_vr * sim_vcosphi`, `sim_vr * sim_vsinphi` (`atan2(sim_vy, sim_vx)`) to regression targets
+- [ ] Replace `0` and other hard-coded numbers when considering helix kinematics. Replace with `.index("qoverpt")` etc.
 
 ## Network inputs
 
