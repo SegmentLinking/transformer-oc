@@ -1132,11 +1132,22 @@ class MDTransformerModule(nn.Module):
         md_predVertex (n_patches, n_md_max, 2) as MDInputs.md_simVertex, and
         md_predEmbedding (n_patches, n_md_max, embed_dim).
         """
+        return self.head_outputs(hidden=self.hidden_states(batch=batch))
+
+    def hidden_states(self, batch: PatchBatch) -> torch.Tensor:
+        """The normalized hidden state of every MD (n_patches, n_md_max, hidden): the input to the head."""
         mask = self.attention_mask(batch=batch)
         hid = self.input_mlp(batch.md_inputs)
         for block in self.blocks:
             hid = block(hid=hid, mask=mask)
-        out = self.head(self.norm(hid))
+        return self.norm(hid)
+
+    def head_outputs(
+        self,
+        hidden: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """forward's four outputs, from hidden_states."""
+        out = self.head(hidden)
         end_kinematics = 1 + len(SIM_KINEMATICS)
         end_vertex = end_kinematics + len(SIM_VERTEX_SCALES)
         return (
