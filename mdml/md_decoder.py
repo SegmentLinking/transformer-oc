@@ -133,6 +133,25 @@ def patch_targets(
     )
 
 
+def pair_costs(
+    trackprop_classLogit: torch.Tensor,
+    trackprop_membershipLogit: torch.Tensor,
+    sim_mdIsMember: torch.Tensor,
+    class_weight: float,
+    membership_weight: float,
+    dice_weight: float,
+) -> torch.Tensor:
+    """
+    Matching cost (track proposals, sim tracks) of one patch, from class logits (track proposals,), membership
+    logits (track proposals, MDs) and the sim tracks' MDs (sim tracks, MDs):
+    -class + membership BCE + dice
+    """
+    logits = trackprop_membershipLogit
+    n_md = logits.shape[1]
+    raise NotImplementedError("pair_costs function is not implemented yet")
+
+
+
 class MDDecoder(nn.Module):
     """
     One track proposal per starting MD.
