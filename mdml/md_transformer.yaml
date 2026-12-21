@@ -7,7 +7,7 @@ val_dir: /data/mdml/val
 output_dir: /data/output/mdml/md_transformer
 
 # ---- events
-n_train_events: 3000
+n_train_events: 999999
 # The last n_val_events of val_dir: validation loss, working point and [md_quality]. The harness evaluates the
 # first validation file, so these must not reach into it
 n_val_events: 50
@@ -43,9 +43,10 @@ epochs: 100
 lr: 0.001
 weight_decay: 0.01
 mse_weight: 1.0
-# MSE of asinh(sim_vz / SIM_VZ_SCALE) and log1p(sim_vtxperp / SIM_VTXPERP_SCALE) (md_transformer.py); 0: off
+# MSE of sim_vz, sim_vtxperp, sim_vx, sim_vy (transformed). Set to 0 to disable
 sim_vz_weight: 0.01
 sim_vtxperp_weight: 0.01
+sim_vxy_weight: 0.01
 # Contrastive loss (if embed_dim > 0): pull same-sim MDs together, push others beyond contrastive_margin
 contrastive_weight: 1.0
 contrastive_margin: 1.0

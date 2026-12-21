@@ -3,8 +3,8 @@ MDTransformerNet: a tracking algorithm from outer-tracker MDs to track candidate
 
 A transformer (MDTransformerModule) sees the MDs of one (eta, phi) patch at a time and predicts, for each MD,
 whether it is fake and the kinematics of its sim, SIM_KINEMATICS = (q/pT, eta, cos phi, sin phi), and its sim's
-production vertex (sim_vz, sim_vtxperp; trained only if sim_vz_weight, sim_vtxperp_weight > 0). Optionally
-(embed_dim > 0) it also predicts a learned embedding, trained with a contrastive loss to put MDs of one sim close.
+production vertex (sim_vz, sim_vtxperp, sim_vx_md, sim_vy_md). Optionally (embed_dim > 0) it also predicts a
+learned embedding, trained with a contrastive loss to put MDs of one sim close.
 
 - Patches: a patch is the MDs within half-widths (patch_eta, patch_phi) of a centre. Around it, a margin of
   half-widths (margin_eta, margin_phi) adds context: margin MDs are seen by attention but are not in the loss or
@@ -80,8 +80,21 @@ SIM_KINEMATICS = ["sim_qoverpt", "sim_eta", "sim_cosphi", "sim_sinphi"]
 # asinh keeps the sign of sim_vz. Not in cluster_space: the resolution is unknown
 SIM_VZ_SCALE = 5.0  # cm
 SIM_VTXPERP_SCALE = 1.0  # cm
-# One per vertex output: (asinh(sim_vz / SIM_VZ_SCALE), log1p(sim_vtxperp / SIM_VTXPERP_SCALE))
-SIM_VERTEX_SCALES = [SIM_VZ_SCALE, SIM_VTXPERP_SCALE]
+SIM_VXY_SCALE = 1.0  # cm
+
+# One per vertex output:
+#   asinh(sim_vz / SIM_VZ_SCALE),
+#   log1p(sim_vtxperp / SIM_VTXPERP_SCALE),
+#   asinh(sim_vx_md / SIM_VXY_SCALE),
+#   asinh(sim_vy_md / SIM_VXY_SCALE)
+SIM_VERTEX_SCALES = [
+    SIM_VZ_SCALE,
+    SIM_VTXPERP_SCALE,
+    SIM_VXY_SCALE,
+    SIM_VXY_SCALE,
+]
+# Real MDs whose sim's production vertex has sim_vtxperp >= this count as displaced in [md_quality]
+DISPLACED_VTXPERP_MIN = 1.0  # cm
 # The patch grid covers |eta| <= MD_ETA_MAX and all of phi, [-MD_PHI_MAX, MD_PHI_MAX)
 MD_ETA_MAX = 2.8
 MD_PHI_MAX = np.pi
@@ -254,9 +267,11 @@ class MDInputs:
     md_simIdx: torch.Tensor
     md_simIsFake: torch.Tensor  # no sim, or sim pT < pt_min
     md_simKinematics: torch.Tensor  # (n_md, 4): SIM_KINEMATICS
-    # (n_md, 2):
+    # (n_md, 4):
     #   asinh(sim_vz / SIM_VZ_SCALE),
     #   log1p(sim_vtxperp / SIM_VTXPERP_SCALE),
+    #   asinh(sim_vx_md / SIM_VXY_SCALE),
+    #   asinh(sim_vy_md / SIM_VXY_SCALE),
     #   nan if no sim
     md_simVertex: torch.Tensor
 
@@ -271,14 +286,18 @@ class MDInputs:
         md_unscaled["cosphi"] = torch.cos(md_phi)
         md_unscaled["sinphi"] = torch.sin(md_phi)
         md_scaled = [md_unscaled[fn] / scale for fn, scale in FEATURE_SCALES.items()]
-        md_simPt = md_simFeatures[:, SIM_FEATURES.index("sim_pt")]
-        md_simPhi = md_simFeatures[:, SIM_FEATURES.index("sim_phi")]
+        md_sim_pt = md_simFeatures[:, SIM_FEATURES.index("sim_pt")]
+        md_sim_phi = md_simFeatures[:, SIM_FEATURES.index("sim_phi")]
+        md_sim_vx = md_simFeatures[:, SIM_FEATURES.index("sim_vx")]
+        md_sim_vy = md_simFeatures[:, SIM_FEATURES.index("sim_vy")]
+        md_sim_vx_md = md_sim_vx * torch.cos(md_phi) + md_sim_vy * torch.sin(md_phi)
+        md_sim_vy_md = -md_sim_vx * torch.sin(md_phi) + md_sim_vy * torch.cos(md_phi)
         md_simKinematics = torch.stack(
             [
-                md_simFeatures[:, SIM_FEATURES.index("sim_q")] / md_simPt,
+                md_simFeatures[:, SIM_FEATURES.index("sim_q")] / md_sim_pt,
                 md_simFeatures[:, SIM_FEATURES.index("sim_eta")],
-                torch.cos(md_simPhi),
-                torch.sin(md_simPhi),
+                torch.cos(md_sim_phi),
+                torch.sin(md_sim_phi),
             ],
             dim=1,
         )
@@ -291,6 +310,8 @@ class MDInputs:
                     md_simFeatures[:, SIM_FEATURES.index("sim_vtxperp")]
                     / SIM_VTXPERP_SCALE
                 ),
+                torch.asinh(md_sim_vx_md / SIM_VXY_SCALE),
+                torch.asinh(md_sim_vy_md / SIM_VXY_SCALE),
             ],
             dim=1,
         )
@@ -309,7 +330,7 @@ class MDInputs:
             md_phi=md_phi,
             md_layer=md_layer,
             md_simIdx=mds.md_simIdx,
-            md_simIsFake=(mds.md_simIdx < 0) | (md_simPt < pt_min),
+            md_simIsFake=(mds.md_simIdx < 0) | (md_sim_pt < pt_min),
             md_simKinematics=md_simKinematics,
             md_simVertex=md_simVertex,
         )
@@ -329,7 +350,7 @@ class Patch:
     md_simIsFake: torch.Tensor
     md_simIdx: torch.Tensor
     md_simKinematics: torch.Tensor  # (n, 4): SIM_KINEMATICS
-    md_simVertex: torch.Tensor  # (n, 2): as MDInputs.md_simVertex
+    md_simVertex: torch.Tensor  # (n, 4): as MDInputs.md_simVertex
 
     @classmethod
     def from_mdinputs(
@@ -486,10 +507,8 @@ class MDPredictions:
     """One event's network outputs (MDTransformerNet.predict); entry i of every field belongs to MD i."""
 
     md_predProbFake: np.ndarray  # (n_md,)
-    # (n_md, 4): q/pT, eta, cos phi, sin phi
-    md_predKinematics: np.ndarray
-    # (n_md, 2): sim_vz, sim_vtxperp in cm, back from the regressed asinh and log1p
-    md_predVertex: np.ndarray
+    md_predKinematics: np.ndarray  # (n_md, 4): q/pT, eta, cos phi, sin phi
+    md_predVertex: np.ndarray  # (n_md, 4): vz, vtxperp, vx, vy in cm
     md_predEmbedding: np.ndarray  # (n_md, embed_dim)
     # (n_md,): phi at the beam line of the helix through the MD's position with the predicted q/pT (helix_phi0)
     md_predPhi0: np.ndarray
@@ -589,10 +608,16 @@ class MDTransformerNet:
                 ).cpu()
                 md_predKinematics[md_idx] = kinematics[idx, :n_pat][is_in_cell].cpu()
                 transformed = vertex[idx, :n_pat][is_in_cell].cpu()
+                md_pred_vx_md = SIM_VXY_SCALE * torch.sinh(transformed[:, 2])
+                md_pred_vy_md = SIM_VXY_SCALE * torch.sinh(transformed[:, 3])
+                md_cosPhi = torch.cos(mdi.md_phi[md_idx])
+                md_sinPhi = torch.sin(mdi.md_phi[md_idx])
                 md_predVertex[md_idx] = torch.stack(
                     [
                         SIM_VZ_SCALE * torch.sinh(transformed[:, 0]),
                         SIM_VTXPERP_SCALE * torch.expm1(transformed[:, 1]),
+                        md_pred_vx_md * md_cosPhi - md_pred_vy_md * md_sinPhi,
+                        md_pred_vx_md * md_sinPhi + md_pred_vy_md * md_cosPhi,
                     ],
                     dim=1,
                 )
@@ -790,6 +815,8 @@ class LossTerms:
     mse: torch.Tensor
     sim_vz: torch.Tensor
     sim_vtxperp: torch.Tensor
+    sim_vx_md: torch.Tensor
+    sim_vy_md: torch.Tensor
     contrastive: torch.Tensor
 
     def total(self, config: dict) -> torch.Tensor:
@@ -799,6 +826,8 @@ class LossTerms:
             + config["mse_weight"] * self.mse
             + config["sim_vz_weight"] * self.sim_vz
             + config["sim_vtxperp_weight"] * self.sim_vtxperp
+            + config["sim_vxy_weight"] * self.sim_vx_md
+            + config["sim_vxy_weight"] * self.sim_vy_md
             + config["contrastive_weight"] * self.contrastive
         )
 
@@ -821,10 +850,10 @@ class LossTerms:
 class MDTransformerLightningModule(pl.LightningModule):
     """
     Trains an MDTransformerModule: BCE on the fake logit of MDs outside the margin, plus mse_weight times the MSE
-    of SIM_KINEMATICS on real MDs outside the margin, plus sim_vz_weight and sim_vtxperp_weight times the MSE of
-    each vertex output (as MDInputs.md_simVertex) on the same MDs, plus (if embed_dim > 0) contrastive_weight
-    times contrastive_loss. AdamW with a one-cycle learning rate. Logs [train] every log_every steps and [val]
-    per epoch; the hyperparameters (the config) go to hparams.yaml.
+    of SIM_KINEMATICS on real MDs outside the margin, plus sim_v*_weight times the MSE of each vertex output
+    (as MDInputs.md_simVertex) on the same MDs, plus (if embed_dim > 0) contrastive_weight times contrastive_loss.
+    AdamW with a one-cycle learning rate. Logs [train] every log_every steps and [val] per epoch; the hyperparameters
+    (the config) go to hparams.yaml.
     """
 
     def __init__(self, config: dict, module: "MDTransformerModule") -> None:
@@ -866,6 +895,8 @@ class MDTransformerLightningModule(pl.LightningModule):
             mse=mse,
             sim_vz=nn.functional.mse_loss(md_predVertex[:, 0], md_simVertex[:, 0]),
             sim_vtxperp=nn.functional.mse_loss(md_predVertex[:, 1], md_simVertex[:, 1]),
+            sim_vx_md=nn.functional.mse_loss(md_predVertex[:, 2], md_simVertex[:, 2]),
+            sim_vy_md=nn.functional.mse_loss(md_predVertex[:, 3], md_simVertex[:, 3]),
             contrastive=contrastive,
         )
 
@@ -1129,7 +1160,7 @@ class MDTransformerModule(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """
         md_predIsFakeLogit (n_patches, n_md_max), md_predKinematics (n_patches, n_md_max, 4),
-        md_predVertex (n_patches, n_md_max, 2) as MDInputs.md_simVertex, and
+        md_predVertex (n_patches, n_md_max, 4) as MDInputs.md_simVertex, and
         md_predEmbedding (n_patches, n_md_max, embed_dim).
         """
         return self.head_outputs(hidden=self.hidden_states(batch=batch))
@@ -1249,7 +1280,12 @@ def log_md_quality(algo: MDTransformerNet, paths: list[str]) -> None:
         sim_vertex.append(
             mds.md_simFeatures[
                 :,
-                [SIM_FEATURES.index("sim_vz"), SIM_FEATURES.index("sim_vtxperp")],
+                [
+                    SIM_FEATURES.index("sim_vz"),
+                    SIM_FEATURES.index("sim_vtxperp"),
+                    SIM_FEATURES.index("sim_vx"),
+                    SIM_FEATURES.index("sim_vy"),
+                ],
             ].numpy()
         )
     probs = np.concatenate(probs)
@@ -1258,10 +1294,16 @@ def log_md_quality(algo: MDTransformerNet, paths: list[str]) -> None:
     # Real MDs only: (q/pT, eta, cos phi, sin phi), predicted and the sim's
     kinematics = np.concatenate(kinematics)[is_real]
     sim_kinematics = np.concatenate(sim_kinematics)[is_real]
-    # Real MDs only: (sim_vz, sim_vtxperp) in cm
-    vertex_residual = (
-        np.concatenate(vertex)[is_real] - np.concatenate(sim_vertex)[is_real]
-    )
+    # Real MDs only: (sim_vz, sim_vtxperp, sim_vx, sim_vy) in cm, predicted and the sim's
+    vertex = np.concatenate(vertex)[is_real]
+    sim_vertex = np.concatenate(sim_vertex)[is_real]
+    vertex_residual = vertex - sim_vertex
+    vtxperp_from_xy_residual = np.hypot(vertex[:, 2], vertex[:, 3]) - sim_vertex[:, 1]
+    is_displaced = sim_vertex[:, 1] >= DISPLACED_VTXPERP_MIN
+    vtxphi = np.arctan2(vertex[:, 3], vertex[:, 2])
+    sim_vtxphi = np.arctan2(sim_vertex[:, 3], sim_vertex[:, 2])
+    vtxphi_residual = wrap_phi(torch.from_numpy(vtxphi - sim_vtxphi)).numpy()
+
     cut_keep90 = np.quantile(probs[is_real], 0.9)
     phi = np.arctan2(kinematics[:, 3], kinematics[:, 2])
     sim_phi = np.arctan2(sim_kinematics[:, 3], sim_kinematics[:, 2])
@@ -1274,7 +1316,14 @@ def log_md_quality(algo: MDTransformerNet, paths: list[str]) -> None:
             f"eta_res_iqr={iqr(kinematics[:, 1] - sim_kinematics[:, 1]):.4f} "
             f"phi_res_iqr={iqr(phi_residual):.4f} "
             f"vz_res_iqr={iqr(vertex_residual[:, 0]):.4f} "
-            f"vtxperp_res_iqr={iqr(vertex_residual[:, 1]):.4f}"
+            f"vtxperp_res_iqr={iqr(vertex_residual[:, 1]):.4f} "
+            f"vx_res_iqr={iqr(vertex_residual[:, 2]):.4f} "
+            f"vy_res_iqr={iqr(vertex_residual[:, 3]):.4f} "
+            f"vtxperp_from_xy_res_iqr={iqr(vtxperp_from_xy_residual):.4f} "
+            f"n_md_displaced={is_displaced.sum()} "
+            f"vtxperp_res_iqr_displaced={iqr(vertex_residual[is_displaced, 1]):.4f} "
+            f"vtxperp_from_xy_res_iqr_displaced={iqr(vtxperp_from_xy_residual[is_displaced]):.4f} "
+            f"vtxphi_res_iqr_displaced={iqr(vtxphi_residual[is_displaced]):.4f}"
         ),
         config=algo.config,
     )
