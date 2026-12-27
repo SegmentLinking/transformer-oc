@@ -4,6 +4,7 @@ Open items for the MD-based networks. When an item is done or decided, check it 
 decisions in `README.md`.
 
 ## Get serious about performance
+- [ ] Affix the layer pair windows
 - [ ] Understand the harness
 - [ ] Improve high pt performance
 - [ ] Improve dense environment performance
