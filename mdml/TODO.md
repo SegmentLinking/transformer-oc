@@ -3,6 +3,16 @@
 Open items for the MD-based networks. When an item is done or decided, check it and move it to Completed; record
 decisions in `README.md`.
 
+## Get serious about performance
+- [ ] Understand the harness
+- [ ] Improve high pt performance
+- [ ] Improve dense environment performance
+- [ ] Train a decoder which outperforms DBSCAN
+
+## Split md_transformer into md_encoder and md_dbscan
+- [ ] `md_encoder.py`
+- [ ] `md_dbscan.py`
+
 ## After Tracking POG presentation, in order:
 - [x] Remake `.pt` files:
   - [x] Use `md_pt` instead of rederiving it from `dphichange`
@@ -12,15 +22,15 @@ decisions in `README.md`.
 - [x] Increase the patch size a bit: eta/phi 0.25/0.5 -> 0.4/0.6283185307179586 (same for margin)
 - [x] Rerun 100-epoch training
 - [ ] Rerun 200-epoch training
-- [ ] Loosen the pt cut when classifying fakes than 0.6 GeV
-- [ ] Add `sim_vr * sim_vcosphi`, `sim_vr * sim_vsinphi` (`atan2(sim_vy, sim_vx)`) to regression targets
+- [x] Loosen the pt cut when classifying fakes than 0.6 GeV
+- [x] Add `sim_vr * sim_vcosphi`, `sim_vr * sim_vsinphi` (`atan2(sim_vy, sim_vx)`) to regression targets
 - [ ] Replace `0` and other hard-coded numbers when considering helix kinematics. Replace with `.index("qoverpt")` etc.
 
 ## Network inputs
 
-- [ ] Remake `.pt` files with `md_pt` instead of rederiving it from `dphichange` (NB: sign change)
-- [ ] Add one-hot encoded inputs for the MD's inner and outer isMacroPixel flags to `MD_FEATURES` (`data.py`).
-- [ ] Consider treating eta and phi the same way, absolute or relative to the patch centre (2026-12-03). Now eta
+- [x] Remake `.pt` files with `md_pt` instead of rederiving it from `dphichange` (NB: sign change)
+- [x] Add one-hot encoded inputs for the MD's inner and outer isMacroPixel flags to `MD_FEATURES` (`data.py`).
+- [x] Consider treating eta and phi the same way, absolute or relative to the patch centre (2026-12-03). Now eta
   is absolute in the inputs (also relative, as deta to the centre) and in the targets, while phi is only relative
   in both (`absolute_phi: false`). The reason is phi symmetry of the detector, but no study has compared the two:
   train with `absolute_phi: true` (and absolute phi targets) at fixed settings and compare `[md_quality]` and the
@@ -52,7 +62,7 @@ decisions in `README.md`.
   (run_2026_11_19_224953, first validation file). About 1.3 s of it is building the 84 grid patches on the CPU,
   each scanning all ~50k MDs of the event; the forward pass is 0.45–0.8 s. Ideas: sort MDs into grid cells once,
   build patches on the GPU, a larger `patches_per_batch`.
-- [ ] Add `MD_PHI_MAX = np.pi` next to `MD_ETA_MAX` in `md_transformer.py`, and use it where `np.pi` sits next to
+- [x] Add `MD_PHI_MAX = np.pi` next to `MD_ETA_MAX` in `md_transformer.py`, and use it where `np.pi` sits next to
   `MD_ETA_MAX`: `patch_grid` (`n_phi`) and `predict` (`phi_width`, `md_gridCol`, `phi_centres`). Easier to read
   (2026-12-03). `wrap_phi` keeps `np.pi`.
 - [ ] Scrutinize how the working point is chosen: `eps_quantile` (DBSCAN eps) and `fake_keep` (fake cut)
