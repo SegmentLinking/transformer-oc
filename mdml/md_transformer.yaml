@@ -2,12 +2,12 @@
 # The same paths work on phi3 (with data/ bound to /data) and on NRP (the PVC at /data).
 
 # ---- run paths
-train_dir: /data/mdml/train
-val_dir: /data/mdml/val
+train_dir: /data/mdml/ttbar/train
+val_dir: /data/mdml/ttbar/val
 output_dir: /data/output/mdml/md_transformer
 
 # ---- events
-n_train_events: 999999
+n_train_events: 9999999
 # The last n_val_events of val_dir: validation loss, working point and [md_quality]. The harness evaluates the
 # first validation file, so these must not reach into it
 n_val_events: 50
