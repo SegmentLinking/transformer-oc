@@ -8,6 +8,8 @@ decisions in `README.md`.
 - [ ] Improve high pt performance
 - [ ] Improve dense environment performance
 - [ ] Train a decoder which outperforms DBSCAN
+- [ ] Add additional datasets
+- [ ] Upweight high-pt, close-by, and/or displaced tracks
 
 ## Split md_transformer into md_encoder and md_dbscan
 - [ ] `md_encoder.py`
